@@ -40,13 +40,14 @@ struct ContentView: View {
     @State private var removingSubscriptionID: UUID?
     @State private var editingServer: ProxyConfig?
     @State private var qrServer: ProxyConfig?
-    /// True when a helper is installed but pinned to a different build of Veil.
+    /// True when a helper is installed but pinned to a different build of Northwake.
     @State private var helperStale = false
     @State private var helperBusy = false
     /// Set only on keyboard navigation so mouse clicks never jump the list.
     @State private var keyboardScrollTargetID: UUID?
     /// Owned here rather than in `DockStatusPill` so toggling the log pane or
     /// switching tabs does not tear down the sampler and flash `0 KB/s`.
+    @AppStorage("northwake.quiet") private var quiet = false
     @State private var traffic = TrafficMonitor()
     /// False while the main window is minimized, hidden (Cmd+H), on another
     /// Space, or completely occluded, so background traffic polling pauses.
@@ -157,7 +158,7 @@ struct ContentView: View {
     }
 
     private var shouldMonitorTraffic: Bool {
-        connection.isConnected && isWindowVisible && !isCompact && !selectionMode
+        !quiet && connection.isConnected && isWindowVisible && !isCompact && !selectionMode
     }
 
     // A saved source can be temporarily empty and still needs refresh controls.
@@ -361,7 +362,7 @@ struct ContentView: View {
             statusBanner(
                 symbol: "exclamationmark.shield.fill",
                 title: loc("Helper needs reinstalling"),
-                detail: loc("The installed helper was pinned to an older build of Veil and refuses this one, so TUN cannot start."),
+                detail: loc("The installed helper was pinned to an older build of Northwake and refuses this one, so TUN cannot start."),
                 tint: .orange
             ) {
                 if helperBusy {
@@ -410,8 +411,8 @@ struct ContentView: View {
         } else if let release = updater.pendingRelease {
             statusBanner(
                 symbol: "arrow.down.circle.fill",
-                title: loc("A new version of Veil is available!"),
-                detail: "Veil \(release.version)",
+                title: loc("A new version of Northwake is available!"),
+                detail: "Northwake \(release.version)",
                 tint: .accentColor
             ) {
                 Button(loc("Update")) { openWindow(id: WindowID.update) }
@@ -875,7 +876,7 @@ struct ContentView: View {
                 .frame(width: 96, height: 96)
                 .accessibilityHidden(true)
 
-            Text(loc("Welcome to Veil"))
+            Text(loc("Welcome to Northwake"))
                 .font(.largeTitle.bold())
                 .padding(.top, 16)
 
@@ -1052,7 +1053,7 @@ struct ContentView: View {
             dockListActions
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
-            if !isCompact {
+            if !isCompact && !quiet {
                 DockStatusPill(traffic: traffic)
                     .fixedSize()
             }

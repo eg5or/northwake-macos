@@ -11,7 +11,7 @@ import os
 /// immediately on task cancellation.
 enum ProxyProbe {
 
-    private static let log = Logger(subsystem: "com.veil.client", category: "ping")
+    private static let log = Logger(subsystem: "io.github.eg5or.northwake.mac", category: "ping")
 
     struct Request: Sendable {
         var mode: PingMode = .proxyGet

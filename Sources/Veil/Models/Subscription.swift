@@ -54,7 +54,7 @@ struct Subscription: Codable, Identifiable, Equatable {
     /// The User-Agent sent when `requestAs` is `.custom`. A value stored by an
     /// older build, before `requestAs` existed, is still honoured.
     var userAgentOverride: String?
-    /// Which kind of client Veil introduces itself as when fetching this
+    /// Which kind of client Northwake introduces itself as when fetching this
     /// subscription. nil is `.automatic`. Optional so that stores written by
     /// older builds still decode.
     var requestAs: SubscriptionRequestProfile?
@@ -110,7 +110,7 @@ struct Subscription: Codable, Identifiable, Equatable {
     }
 
     /// The User-Agent override to fetch this subscription with, or nil for
-    /// Veil's own. `global` is the app-wide override from Settings.
+    /// Northwake's own. `global` is the app-wide override from Settings.
     func requestUserAgent(global: String) -> String? {
         switch requestAs ?? .automatic {
         case .automatic, .custom:
@@ -135,11 +135,11 @@ struct Subscription: Codable, Identifiable, Equatable {
 /// Panels (Remnawave's Response Rules, Marzban's templates) pick what to send
 /// from the User-Agent: a client they know as an Xray one gets a full Xray
 /// config with balancers and routing, a sing-box one gets a sing-box config,
-/// and anything unknown — Veil included — gets a bare list of share links. The
-/// same subscription can look very different in Veil and in Happ for that
+/// and anything unknown — Northwake included — gets a bare list of share links. The
+/// same subscription can look very different in Northwake and in Happ for that
 /// reason alone.
 enum SubscriptionRequestProfile: String, Codable, CaseIterable, Identifiable, Sendable {
-    /// Veil's own User-Agent, or the override from Settings.
+    /// Northwake's own User-Agent, or the override from Settings.
     case automatic
     /// Ask for a full Xray-core config.
     case xrayJSON

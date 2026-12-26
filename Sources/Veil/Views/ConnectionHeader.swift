@@ -137,7 +137,7 @@ struct ConnectionHeader: View {
             failureCard(
                 tint: .orange,
                 symbol: "exclamationmark.triangle.fill",
-                title: loc("Proxy unavailable · Traffic may bypass Veil"),
+                title: loc("Proxy unavailable · Traffic may bypass Northwake"),
                 subtitle: nil,
                 details: degraded,
                 primaryAction: { EmptyView() }
@@ -412,7 +412,7 @@ struct ConnectionHeader: View {
     /// message, which is not ours to translate, so only the label around it is.
     private var statusLabel: String {
         if connection.degradedReason != nil {
-            return loc("Proxy unavailable · Traffic may bypass Veil")
+            return loc("Proxy unavailable · Traffic may bypass Northwake")
         }
         switch connection.state {
         case .disconnected:  return loc("Disconnected")

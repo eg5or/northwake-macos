@@ -6,8 +6,8 @@ enum LinkParseError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unsupportedScheme(let s): return "Unsupported link scheme: \(s)"
-        case .malformed(let s): return "Malformed link: \(s)"
+        case .unsupportedScheme: return "Unsupported link scheme"
+        case .malformed: return "Malformed link"
         }
     }
 }

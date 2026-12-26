@@ -4,14 +4,14 @@ import Foundation
 public enum VeilHelperInfo {
 
     /// Mach service the daemon advertises and the app connects to.
-    public static let machServiceName = "org.veil.app.helper"
+    public static let machServiceName = "io.github.eg5or.northwake.mac.helper"
 
     /// Bumped whenever the protocol changes. The app refuses to talk to a
     /// helper that does not match and asks the user to reinstall it.
     public static let protocolVersion = 12
 
     /// Root-owned directory for the helper, core, client requirement and state.
-    public static let installDirectory = "/Library/Application Support/Veil/helper"
+    public static let installDirectory = "/Library/Application Support/Northwake/helper"
 
     /// Code-signing requirement the connecting app must satisfy. Written by the
     /// installer; if it is missing the helper accepts nobody.

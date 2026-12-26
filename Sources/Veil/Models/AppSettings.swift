@@ -175,13 +175,13 @@ struct AppSettings: Codable, Equatable {
         return (presets + [current]).sorted()
     }
     var closeToTray: Bool = true
-    /// Keep Veil out of the Dock and the ⌘-Tab switcher, running from the menu
+    /// Keep Northwake out of the Dock and the ⌘-Tab switcher, running from the menu
     /// bar alone. Flipping it swaps the activation policy live, so it takes
     /// effect without a relaunch.
     var hideDockIcon: Bool = false
     var showMenuBarIcon: Bool = true
-    var socksPort: Int = 10808
-    var httpPort: Int = 10809
+    var socksPort: Int = 11808
+    var httpPort: Int = 11809
     var lastSelectedServerID: UUID?
     var logLevel: LogLevel = .warning
 
@@ -262,7 +262,7 @@ struct AppSettings: Codable, Equatable {
 
     // Local control API (Clash-compatible, served by Veil Core). Off unless
     // asked for: it is one more listening port, and its secret is random per
-    // launch, so nothing outside Veil could use it anyway. Stored under a new
+    // launch, so nothing outside Northwake could use it anyway. Stored under a new
     // key so the old default-on value is not carried forward.
     var clashAPIEnabled: Bool = false
     var controlAPIPort: Int = 9090
@@ -339,8 +339,8 @@ struct AppSettings: Codable, Equatable {
         hideDockIcon = get(.hideDockIcon, false)
         // Keep the menu bar available whenever the Dock icon is hidden.
         showMenuBarIcon = hideDockIcon || get(.showMenuBarIcon, true)
-        socksPort = get(.socksPort, 10808)
-        httpPort = get(.httpPort, 10809)
+        socksPort = get(.socksPort, 11808)
+        httpPort = get(.httpPort, 11809)
         lastSelectedServerID = try? c.decode(UUID.self, forKey: .lastSelectedServerID)
         logLevel = get(.logLevel, .warning)
         routingPreset = get(.routingPreset, .bypassLAN)

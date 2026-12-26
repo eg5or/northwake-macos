@@ -2,7 +2,7 @@ import Foundation
 
 /// A subscription response body, recognised rather than flattened.
 ///
-/// Veil used to run every response through the share-link parser, so a panel
+/// Northwake used to run every response through the share-link parser, so a panel
 /// that answered with a full `XRAY_JSON` template lost its routing, balancers,
 /// observatory and DNS on the way in. The body is now classified first and kept
 /// verbatim, so nothing is thrown away before the config model can use it.
@@ -46,7 +46,7 @@ struct SubscriptionPayload: Equatable {
     /// Exactly what the server sent, byte for byte.
     var raw: String
     var format: Format
-    /// Nodes Veil can connect to today.
+    /// Nodes Northwake can connect to today.
     var servers: [ProxyConfig]
     /// The config document, decoded out of any base64 wrapper — the routing,
     /// balancers and DNS the node list cannot carry.
@@ -116,7 +116,7 @@ enum SubscriptionPayloadParser {
 
         if looksLikeMihomoYAML(trimmed) {
             // Recognised, and not read: saying so is the difference between a
-            // subscription that is empty and one Veil cannot open.
+            // subscription that is empty and one Northwake cannot open.
             return SubscriptionPayload(raw: body, format: .mihomoYAML,
                                        servers: [], configJSON: nil,
                                        skipped: [SubscriptionPayload.SkipNote(label: "Mihomo YAML", count: 1)])
@@ -257,7 +257,7 @@ enum SubscriptionPayloadParser {
     /// config with a dozen outbounds and a `leastPing` balancer over them, and
     /// its outbound tags are internal (`testpath-3`, `rescue-path-1`). Happ
     /// lists each profile as one entry named by its `remarks`, and so does
-    /// Veil: the nodes the profile's balancer picks from become one server
+    /// Northwake: the nodes the profile's balancer picks from become one server
     /// with `alternates`, which the config builders turn back into a balancer.
     /// Outbounds only the profile's own routing rules reach — a Telegram-only
     /// balancer, rescue chains — have no meaning outside that routing and are
@@ -338,7 +338,7 @@ enum SubscriptionPayloadParser {
 
     /// Maps the outbounds of an Xray config onto connectable nodes. Outbounds
     /// that are not servers (`freedom`, `blackhole`, `dns`) are skipped, and so
-    /// is anything whose protocol Veil cannot run.
+    /// is anything whose protocol Northwake cannot run.
     static func xrayServers(_ outbounds: [[String: Any]]) -> [ProxyConfig] {
         var result: [ProxyConfig] = []
         for outbound in outbounds {
@@ -628,7 +628,7 @@ enum SubscriptionPayloadParser {
     /// same way the core resolves it.
     ///
     /// Every strategy becomes a `urltest` group. Xray offers `random`,
-    /// `roundRobin`, `leastPing` and `leastLoad`, and Veil has one automatic
+    /// `roundRobin`, `leastPing` and `leastLoad`, and Northwake has one automatic
     /// kind; what they share, and what the user cares about, is that the core
     /// picks rather than they do. The alternative — calling a random balancer a
     /// manual selector — would be wrong in the one way that matters.

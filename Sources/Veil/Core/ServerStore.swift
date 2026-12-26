@@ -47,7 +47,7 @@ final class ServerStore {
     private let writeData: @Sendable (Data, URL) -> Bool
     @ObservationIgnored private var lastGroupResolution: GroupResolution?
     #if os(macOS)
-    private let saveQueue = DispatchQueue(label: "dev.local.veil.store", qos: .utility)
+    private let saveQueue = DispatchQueue(label: "dev.local.northwake.store", qos: .utility)
     @ObservationIgnored private var pendingSave: DispatchWorkItem?
     #endif
 
@@ -59,7 +59,7 @@ final class ServerStore {
         let dir = AppGroup.supportDirectory
         #else
         let dir: URL
-        if let override = ProcessInfo.processInfo.environment["VEIL_DATA_DIR"], !override.isEmpty {
+        if let override = ProcessInfo.processInfo.environment["NORTHWAKE_DATA_DIR"], !override.isEmpty {
             dir = URL(fileURLWithPath: override, isDirectory: true)
         } else {
             let fm = FileManager.default
@@ -67,8 +67,8 @@ final class ServerStore {
                                     in: .userDomainMask,
                                     appropriateFor: nil,
                                     create: true)) ?? fm.temporaryDirectory
-            // Keep the original data directory shared with previous Veil releases.
-            dir = base.appendingPathComponent("XrayClient", isDirectory: true)
+            // Keep the original data directory shared with previous Northwake releases.
+            dir = base.appendingPathComponent("Northwake", isDirectory: true)
         }
         #endif
         // Whether an earlier build already ran here has to be answered before

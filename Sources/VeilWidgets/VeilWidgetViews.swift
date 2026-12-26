@@ -116,7 +116,7 @@ private struct VeilMediumWidgetView: View {
                 HStack(spacing: 8) {
                     VeilLogoMark(snapshot: snapshot, size: 24)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Veil")
+                        Text("Northwake")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.primary)
                         CompactStatusSubtitle(snapshot: snapshot)
@@ -147,7 +147,7 @@ private struct VeilMediumWidgetView: View {
             // Right borderless server list (up to 3).
             Group {
                 if snapshot.servers.isEmpty {
-                    Text("Add a server in Veil")
+                    Text("Add a server in Northwake")
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
@@ -206,7 +206,7 @@ private struct VeilLargeWidgetView: View {
                     Image(systemName: "globe")
                         .font(.title2)
                         .foregroundStyle(.secondary)
-                    Text("Open Veil to add servers")
+                    Text("Open Northwake to add servers")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -233,44 +233,27 @@ private struct VeilLargeWidgetView: View {
     }
 }
 
-// MARK: - Veil Split-Shield Mark
+// MARK: - Northwake mark
 
-/// Exact vector reproduction of Veil's split-shield logo from
-/// `Resources/AppIcon.icon/Assets/ShieldLeft.svg` and `ShieldRight.svg`.
-private struct VeilShieldLeft: Shape {
+private struct NorthwakeMark: Shape {
     func path(in rect: CGRect) -> Path {
-        let sx = rect.width / 100
-        let sy = rect.height / 100
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy) }
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * rect.width, y: rect.minY + y * rect.height)
+        }
         var path = Path()
-        path.move(to: p(54.8, 2.0))
-        path.addLine(to: p(9.2, 17.6))
-        path.addLine(to: p(9.2, 47.6))
-        path.addCurve(to: p(38.0, 94.4), control1: p(9.2, 69.2), control2: p(21.2, 84.8))
-        path.addLine(to: p(45.2, 77.6))
-        path.addCurve(to: p(26.0, 46.4), control1: p(33.2, 70.4), control2: p(26.0, 60.8))
-        path.addLine(to: p(26.0, 29.6))
-        path.addLine(to: p(48.8, 21.2))
+        path.move(to: p(0.65, 0.02))
+        path.addLine(to: p(0.42, 0.55))
+        path.addLine(to: p(0, 0.80))
         path.closeSubpath()
-        return path
-    }
-}
-
-private struct VeilShieldRight: Shape {
-    func path(in rect: CGRect) -> Path {
-        let sx = rect.width / 100
-        let sy = rect.height / 100
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy) }
-        var path = Path()
-        path.move(to: p(68.0, 6.8))
-        path.addLine(to: p(90.8, 15.2))
-        path.addLine(to: p(90.8, 46.4))
-        path.addCurve(to: p(53.6, 98.0), control1: p(90.8, 68.0), control2: p(78.8, 84.8))
-        path.addLine(to: p(60.8, 74.0))
-        path.addCurve(to: p(74.0, 45.2), control1: p(69.2, 65.6), control2: p(74.0, 56.0))
-        path.addLine(to: p(74.0, 28.4))
-        path.addLine(to: p(62.0, 23.6))
+        path.move(to: p(0.68, 0.07))
+        path.addLine(to: p(1, 0.84))
+        path.addLine(to: p(0.5, 0.56))
         path.closeSubpath()
+        path.move(to: p(0, 1))
+        path.addCurve(to: p(0.50, 0.70), control1: p(0.2, 0.86), control2: p(0.32, 0.65))
+        path.addCurve(to: p(1, 0.94), control1: p(0.7, 0.76), control2: p(0.76, 0.92))
+        path.addCurve(to: p(0.45, 0.87), control1: p(0.78, 1.07), control2: p(0.6, 0.87))
+        path.addCurve(to: p(0, 1), control1: p(0.24, 0.86), control2: p(0.19, 0.98))
         return path
     }
 }
@@ -282,12 +265,7 @@ private struct VeilLogoMark: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
-        ZStack {
-            VeilShieldLeft()
-                .fill(fillColor)
-            VeilShieldRight()
-                .fill(fillColor)
-        }
+        NorthwakeMark().fill(fillColor)
         .frame(width: size, height: size)
         .widgetAccentable()
     }
@@ -664,11 +642,11 @@ private struct ServerRow: View {
 /// `Button(intent:)` avoids macOS `linkd` rejecting ad-hoc signed builds that
 /// lack a Team ID (which drops AppIntent metadata silently).
 private enum WidgetURL {
-    static let toggle = URL(string: "veil://toggle")!
+    static let toggle = URL(string: "northwake://toggle")!
 
     static func connect(serverID: String) -> URL {
         var components = URLComponents()
-        components.scheme = "veil"
+        components.scheme = "northwake"
         components.host = "connect"
         components.path = "/\(serverID)"
         return components.url ?? toggle

@@ -100,9 +100,9 @@ enum ControlHTTP {
 }
 
 
-/// Where the app listens and `Veil mcp` connects.
+/// Where the app listens and `Northwake mcp` connects.
 ///
-/// A Unix socket in Veil's own `0700` support directory, so the file system
+/// A Unix socket in Northwake's own `0700` support directory, so the file system
 /// decides who may talk to it: the same user account, and nobody else. That
 /// is the whole of the authentication — there is no token to copy, leak or
 /// rotate, and no port a web page could reach.
@@ -112,7 +112,7 @@ enum ControlSocket {
         let base = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                 appropriateFor: nil, create: true))
             ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("XrayClient/mcp.sock")
+        return base.appendingPathComponent("Northwake/mcp.sock")
     }
 
     /// The `sockaddr_un` for `path`, or nil when it does not fit (104 bytes).
@@ -140,7 +140,7 @@ final class ControlServer {
     private(set) var isRunning = false
     private(set) var lastError: String?
     private(set) var path = ""
-    /// False in a secondary Veil instance so it never steals or unlinks the
+    /// False in a secondary Northwake instance so it never steals or unlinks the
     /// primary instance's `mcp.sock`.
     var ownsSocket = true
 
@@ -255,9 +255,9 @@ final class ControlServer {
                         let reply = await router.respond(to: request)
                         // No AI may have been enabled while probes were running.
                         response = self?.router?.backend === router.backend
-                            ? reply : .error("AI access is switched off in Veil", status: 403)
+                            ? reply : .error("AI access is switched off in Northwake", status: 403)
                     } else {
-                        response = .error("AI access is switched off in Veil", status: 403)
+                        response = .error("AI access is switched off in Northwake", status: 403)
                     }
                 case .failure(let message):
                     response = .error(message, status: 400)

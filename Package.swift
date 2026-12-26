@@ -23,7 +23,7 @@ let package = Package(
             name: "VeilHelperKit",
             path: "Sources/VeilHelperKit"
         ),
-        // Snapshot & command types shared between Veil.app and the macOS
+        // Snapshot & command types shared between Northwake.app and the macOS
         // Desktop WidgetKit extension.
         .target(
             name: "VeilWidgetShared",
@@ -37,7 +37,7 @@ let package = Package(
             path: "Sources/VeilHelper"
         ),
         // macOS Desktop WidgetKit extension packaged into
-        // Veil.app/Contents/PlugIns/VeilWidgets.appex.
+        // Northwake.app/Contents/PlugIns/VeilWidgets.appex.
         .executableTarget(
             name: "VeilWidgets",
             dependencies: ["VeilWidgetShared"],

@@ -4,9 +4,9 @@ import Foundation
 import AppKit
 import Observation
 
-/// Checks GitHub for a newer Veil release, downloads it and swaps the bundle.
+/// Checks GitHub for a newer Northwake release, downloads it and swaps the bundle.
 ///
-/// Veil ships outside the App Store and is signed ad-hoc, so there is no
+/// Northwake ships outside the App Store and is signed ad-hoc, so there is no
 /// developer ID to hang Sparkle's EdDSA appcast off. The releases API is the
 /// distribution channel that already exists — the tag, the notes and the app
 /// archive are all published by `release.yml` — so this reads that directly
@@ -16,19 +16,14 @@ import Observation
 final class UpdateChecker {
 
     /// `owner/repo` the releases are published from.
-    nonisolated static let repository = "The-Veil-Foundation/veil-macos"
+    nonisolated static let repository = "eg5or/northwake-macos"
 
-    /// Edge-cached update proxy (see `worker/`). Keeps users behind shared VPN
-    /// exit IPs from hitting GitHub's 60 req/hr limit and records only
-    /// anonymous `(version, macOS major, arch)` counts — no IP or device ID.
-    /// Falls back directly to the GitHub Releases API if unreachable.
-    nonisolated static let proxyLatestURL = URL(string: "https://veil-updates.faustyu.xyz/latest")!
     nonisolated static var githubLatestURL: URL {
         URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
     }
 
     /// Minimal, non-identifying User-Agent sent on update checks:
-    /// `Veil/<version> (macOS <major>; <arch>)`.
+    /// `Northwake/<version> (macOS <major>; <arch>)`.
     nonisolated static var updateUserAgent: String {
         let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
         #if arch(x86_64)
@@ -36,7 +31,7 @@ final class UpdateChecker {
         #else
         let arch = "arm64"
         #endif
-        return "Veil/\(AppVersion.current) (macOS \(major); \(arch))"
+        return "Northwake/\(AppVersion.current) (macOS \(major); \(arch))"
     }
 
     /// The asset `release.yml` attaches to every tag. The Intel archive carries
@@ -44,9 +39,9 @@ final class UpdateChecker {
     /// can actually run: installing the arm64 app on an Intel Mac produces
     /// "this application is not supported on this Mac" on the next launch.
     #if arch(x86_64)
-    nonisolated static let assetName = "Veil-x86_64.app.zip"
+    nonisolated static let assetName = "Northwake-x86_64.app.zip"
     #else
-    nonisolated static let assetName = "Veil.app.zip"
+    nonisolated static let assetName = "Northwake.app.zip"
     #endif
 
     /// Every published release, newest first — the changelog as it is actually
@@ -155,10 +150,9 @@ final class UpdateChecker {
     private var downloadTask: Task<URL, Error>?
 
     init() {
-        // Checking for updates is the expected default for an app distributed
-        // as a zip; it is a HEAD-sized request once a day.
+        // Network update checks are opt-in.
         if defaults.object(forKey: Keys.automatic) == nil {
-            defaults.set(true, forKey: Keys.automatic)
+            defaults.set(false, forKey: Keys.automatic)
         }
     }
 
@@ -238,22 +232,7 @@ final class UpdateChecker {
 
     /// The newest release, or nil when it is not newer than what is running.
     private func fetchLatest() async throws -> Release? {
-        let data: Data
-        let pingTracker = UpdatePingTracker(defaults: defaults)
-        let pingPeriods = UpdatePingTracker.periods(for: Date())
-        let pingHeader = pingTracker.pendingHeader(for: pingPeriods)
-        if let proxied = try? await fetchLatestData(
-            from: Self.proxyLatestURL,
-            timeout: 10,
-            pingHeader: pingHeader
-        ) {
-            if pingHeader != nil {
-                pingTracker.markCounted(pingPeriods)
-            }
-            data = proxied
-        } else {
-            data = try await fetchLatestData(from: Self.githubLatestURL, timeout: 20)
-        }
+        let data = try await fetchLatestData(from: Self.githubLatestURL, timeout: 20)
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw UpdateError.network("Unreadable answer from GitHub")
         }
@@ -289,15 +268,11 @@ final class UpdateChecker {
 
     private func fetchLatestData(
         from url: URL,
-        timeout: TimeInterval,
-        pingHeader: String? = nil
+        timeout: TimeInterval
     ) async throws -> Data {
         var request = URLRequest(url: url)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue(Self.updateUserAgent, forHTTPHeaderField: "User-Agent")
-        if let pingHeader {
-            request.setValue(pingHeader, forHTTPHeaderField: UpdatePingTracker.headerName)
-        }
         request.timeoutInterval = timeout
 
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -383,21 +358,20 @@ final class UpdateChecker {
         // The downloader hands back a file it does not clean up, so it is moved
         // somewhere we own before anything else touches it.
         let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("VeilUpdate-\(release.version)", isDirectory: true)
+            .appendingPathComponent("NorthwakeUpdate-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.removeItem(at: dir)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let destination = dir.appendingPathComponent(Self.assetName)
         try FileManager.default.moveItem(at: temp, to: destination)
-        // The archive is about to have its quarantine flag removed and be
-        // copied over the running app. Check it against the digest GitHub
-        // publishes before any of that happens.
-        if let digest = release.sha256 {
-            do {
-                try UpdateIntegrity.verify(file: destination, expected: digest)
-            } catch {
-                try? FileManager.default.removeItem(at: destination)
-                throw UpdateError.integrity(error.localizedDescription)
-            }
+        guard let digest = release.sha256 else {
+            try? FileManager.default.removeItem(at: destination)
+            throw UpdateError.integrity("Missing release checksum.")
+        }
+        do {
+            try UpdateIntegrity.verify(file: destination, expected: digest)
+        } catch {
+            try? FileManager.default.removeItem(at: destination)
+            throw UpdateError.integrity(error.localizedDescription)
         }
         return destination
     }
@@ -442,14 +416,14 @@ final class UpdateChecker {
     private static func explain(_ blocker: UpdateInstaller.Blocker, at url: URL) -> String {
         switch blocker {
         case .translocated:
-            return "macOS is running Veil from a read-only copy of itself, so an "
-                + "update would replace nothing. Move Veil to your Applications "
+            return "macOS is running Northwake from a read-only copy of itself, so an "
+                + "update would replace nothing. Move Northwake to your Applications "
                 + "folder, open it from there, and try again."
         case .notWritable:
-            return "Veil cannot replace itself at \(url.path) — that folder is not "
-                + "writable. Move Veil to your Applications folder and try again."
+            return "Northwake cannot replace itself at \(url.path) — that folder is not "
+                + "writable. Move Northwake to your Applications folder and try again."
         case .notABundle:
-            return "Veil is not running from an application bundle, so it cannot "
+            return "Northwake is not running from an application bundle, so it cannot "
                 + "update itself. Download the new version from the releases page."
         }
     }
@@ -495,15 +469,19 @@ final class UpdateChecker {
         guard let app = contents.first(where: { $0.pathExtension == "app" }) else {
             throw UpdateError.install("The download contained no application")
         }
-        // A file fetched over the network carries a quarantine flag, and an
-        // ad-hoc signature has no notarisation to clear it. Left in place it
-        // makes the new build refuse to launch.
-        let clear = Process()
-        clear.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
-        clear.arguments = ["-dr", "com.apple.quarantine", app.path]
-        clear.standardError = Pipe()
-        try? clear.run()
-        clear.waitUntilExit()
+        guard app.lastPathComponent == "Northwake.app",
+              try app.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true,
+              Bundle(url: app)?.bundleIdentifier == "io.github.eg5or.northwake.mac" else {
+            throw UpdateError.install("This update is not a Northwake bundle.")
+        }
+        let verify = Process()
+        verify.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        verify.arguments = ["--verify", "--deep", "--strict", app.path]
+        try verify.run()
+        verify.waitUntilExit()
+        guard verify.terminationStatus == 0 else {
+            throw UpdateError.integrity("Application signature verification failed.")
+        }
         return app
     }
 

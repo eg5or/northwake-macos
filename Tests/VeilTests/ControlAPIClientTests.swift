@@ -112,7 +112,17 @@ private final class StubHTTPServer: @unchecked Sendable {
         listener.newConnectionHandler = { [weak self] connection in
             self?.serve(connection)
         }
+        // NWListener starts asynchronously. Never race the first URLSession
+        // request against binding the test port on a loaded build machine.
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { state in
+            if case .ready = state { ready.signal() }
+        }
         listener.start(queue: queue)
+        guard ready.wait(timeout: .now() + 5) == .success else {
+            listener.cancel()
+            throw URLError(.cannotConnectToHost)
+        }
     }
 
     func stop() {

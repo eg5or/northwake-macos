@@ -9,7 +9,7 @@ import Foundation
 /// This is not a substitute for signing: the digest travels over the same API
 /// response as the download URL, so an attacker who can rewrite one can rewrite
 /// the other. It does stop a corrupted download, a captive portal, or a swapped
-/// CDN object from being unpacked and launched as Veil.
+/// CDN object from being unpacked and launched as Northwake.
 enum UpdateIntegrity {
 
     enum Failure: LocalizedError, Equatable {

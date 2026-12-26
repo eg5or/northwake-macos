@@ -1,16 +1,16 @@
 import Darwin
 import Foundation
 
-/// Shared snapshot & command channel between the non-sandboxed `Veil.app` host
+/// Shared snapshot & command channel between the non-sandboxed `Northwake.app` host
 /// and its sandboxed `VeilWidgets.appex` desktop widget extension.
 ///
-/// Uses `~/Library/Application Support/XrayClient/` (via `getpwuid` so the
+/// Uses `~/Library/Application Support/Northwake/` (via `getpwuid` so the
 /// sandboxed extension resolves the real user home rather than its container
 /// `Data` directory) paired with Darwin notifications for zero-latency
 /// interactive widget actions — no restricted provisioning entitlements needed.
 public enum WidgetShared {
-    public static let commandNotificationName = "org.veil.app.widget.command"
-    public static let widgetKind = "org.veil.app.widgets.status"
+    public static let commandNotificationName = "io.github.eg5or.northwake.mac.widget.command"
+    public static let widgetKind = "io.github.eg5or.northwake.mac.widgets.status"
 
     public static var directoryURL: URL {
         let home: String
@@ -20,7 +20,7 @@ public enum WidgetShared {
             home = NSHomeDirectory()
         }
         return URL(fileURLWithPath: home, isDirectory: true)
-            .appendingPathComponent("Library/Application Support/XrayClient", isDirectory: true)
+            .appendingPathComponent("Library/Application Support/Northwake", isDirectory: true)
     }
 
     public static var snapshotURL: URL {

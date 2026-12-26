@@ -315,8 +315,8 @@ struct ControlRouter {
     /// Enough for a caller to work the API without documentation — which is
     /// the point: the assistant reads this first and goes from there.
     static let schema: [String: Any] = [
-        "name": "Veil control API",
-        "auth": "none: reached through `Veil mcp`, over a socket only this user can open",
+        "name": "Northwake control API",
+        "auth": "none: reached through `Northwake mcp`, over a socket only this user can open",
         "notes": [
             "Rules are ordered; the first match wins.",
             "A rule's target is \"proxy\", \"direct\", \"block\", \"server:<uuid>\" or \"group:<uuid>\".",

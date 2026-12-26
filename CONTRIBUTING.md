@@ -1,25 +1,25 @@
-# Contributing to Veil
+# Contributing to Northwake
 
 ## Setup
 
-Install Xcode with a Swift 6 toolchain. Veil targets macOS 14+.
+Install Xcode with a Swift 6 toolchain. Northwake targets macOS 14+.
 Fork the repo, then download the pinned Veil Core release before running tests.
 
 ```bash
-git clone https://github.com/<your-fork>/veil-macos.git && cd veil-macos
+git clone https://github.com/<your-fork>/northwake-macos.git && cd northwake-macos
 Scripts/fetch-veil-core.sh
 ```
 
-Xcode bundles the resulting executable into `Veil.app` via a build phase (and `Package.swift`
+Xcode bundles the resulting executable into `Northwake.app` via a build phase (and `Package.swift`
 includes it for `swift test`). To test local core changes, install Rust with Cargo and run
 `Scripts/build-veil-core.sh` with a checkout at `../veil-core`.
 
 Build and run:
 
 ```bash
-open Veil.xcodeproj          # build, run, and debug Veil.app in Xcode (Cmd+R / Cmd+U)
+open Veil.xcodeproj          # build, run, and debug Northwake.app in Xcode (Cmd+R / Cmd+U)
 # or from the command line:
-Scripts/run-app.sh release   # build Veil.app via xcodebuild and launch it
+Scripts/run-app.sh release   # build Northwake.app via xcodebuild and launch it
 ```
 
 `Veil.xcodeproj` is generated from `project.yml` via `xcodegen generate` (run that after
@@ -36,7 +36,7 @@ swift test
 ```
 
 For changes to opening the main window, run the following smoke test from a
-logged-in macOS desktop. It opens a temporary app that uses Veil's main window
+logged-in macOS desktop. It opens a temporary app that uses Northwake's main window
 scene and checks that repeated opens, minimization and closing work.
 
 ```bash
@@ -60,8 +60,8 @@ against an already-installed older daemon rejects it instead of driving it.
 Helper logs are root-owned:
 
 ```bash
-sudo tail /Library/Application\ Support/Veil/helper/core.log
-log show --predicate 'subsystem == "org.veil.app.helper"' --last 10m
+sudo tail /Library/Application\ Support/Northwake/helper/core.log
+log show --predicate 'subsystem == "io.github.eg5or.northwake.mac.helper"' --last 10m
 ```
 
 ### Validating generated configs
@@ -132,7 +132,7 @@ Checklist:
 
 ```
 project.yml                 XcodeGen spec for Veil.xcodeproj
-Veil.xcodeproj/             Xcode project (Veil, VeilHelper, VeilHelperKit, VeilTests)
+Veil.xcodeproj/             Xcode project (Northwake, VeilHelper, VeilHelperKit, VeilTests)
 Config/                     Shared.xcconfig, Signing.xcconfig, Version.xcconfig, Info.plist, entitlements
 Package.swift               SPM manifest kept alongside for swift test / veil-ios submodule
 Sources/Veil/
@@ -181,10 +181,10 @@ section fails the build** — creates the `vX.Y.Z` tag and attaches both archive
 
 ## Reporting Bugs
 
-Open a [GitHub issue](https://github.com/The-Veil-Foundation/veil-macos/issues) with:
+Open a [GitHub issue](https://github.com/eg5or/northwake-macos/issues) with:
 
 - macOS version and chip (Apple Silicon / Intel)
-- Veil version
+- Northwake version
 - Tunnel mode (Proxy or TUN) and the protocol of the server
 - Reproduction steps
 - The output of *Settings → Privacy → Export diagnostics* — it has URLs, tokens and device
@@ -195,7 +195,7 @@ Never paste a raw subscription URL into an issue. The path is the access token.
 ## Security
 
 Do not open a public issue for a vulnerability. Report it privately through
-[GitHub Security Advisories](https://github.com/The-Veil-Foundation/veil-macos/security/advisories/new).
+[GitHub Security Advisories](https://github.com/eg5or/northwake-macos/security/advisories/new).
 
 ## License
 

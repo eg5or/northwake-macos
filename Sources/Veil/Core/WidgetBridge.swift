@@ -28,7 +28,7 @@ final class WidgetBridge {
     }
 
     nonisolated static func isWidgetURL(_ url: URL) -> Bool {
-        guard url.scheme?.lowercased() == "veil" else { return false }
+        guard url.scheme?.lowercased() == "northwake" else { return false }
         switch url.host?.lowercased() ?? "" {
         case "toggle", "disconnect", "connect":
             return true
@@ -51,7 +51,7 @@ final class WidgetBridge {
     }
 
     func handleURL(_ url: URL) {
-        guard url.scheme?.lowercased() == "veil" else { return }
+        guard url.scheme?.lowercased() == "northwake" else { return }
         let host = url.host?.lowercased() ?? ""
         switch host {
         case "toggle":

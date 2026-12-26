@@ -10,7 +10,7 @@ struct InboundPorts {
 
 /// Builds `veil-core run -c` and `veil-core ping -c` JSON payloads.
 ///
-/// `veil-core` handles all Veil protocols — VLESS (REALITY, Vision, XHTTP,
+/// `veil-core` handles all Northwake protocols — VLESS (REALITY, Vision, XHTTP,
 /// gRPC, WS, HTTPUpgrade, post-quantum encryption), Hysteria2, TUIC v5,
 /// AnyTLS, WireGuard, Trojan, VMess AEAD, Shadowsocks (AEAD & 2022), SOCKS,
 /// and HTTP — natively in a single Rust binary with built-in macOS `utun` and
@@ -38,7 +38,7 @@ enum VeilCoreProfileBuilder {
         return DialContext(chainEntry: entry, yggdrasil: settings.yggdrasil)
     }
 
-    /// Protocols natively supported by `veil-core` (all Veil protocols).
+    /// Protocols natively supported by `veil-core` (all Northwake protocols).
     static func supports(_ server: ProxyConfig) -> Bool {
         guard supportsSingle(server) else { return false }
         if let alts = server.alternates {

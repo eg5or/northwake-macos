@@ -26,7 +26,7 @@ struct AboutWindow: View {
                 .shadow(color: .black.opacity(0.22), radius: 6, y: 2)
                 .padding(.bottom, 4)
 
-            Text(verbatim: "Veil")
+            Text(verbatim: "Northwake")
                 .font(.title3.weight(.bold))
                 .foregroundStyle(.primary)
 
@@ -38,7 +38,7 @@ struct AboutWindow: View {
             .buttonStyle(.plain)
             .help(copiedVersion ? loc("Copied") : loc("Copy"))
 
-            Text(verbatim: "AGPLv3 · veil-core")
+            Link("AGPLv3 · Veil · Source", destination: URL(string: "https://github.com/eg5or/northwake-macos")!)
                 .font(.footnote)
                 .foregroundStyle(.primary.opacity(0.85))
         }
@@ -52,7 +52,7 @@ struct AboutWindow: View {
 
     private func copyVersion() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString("Veil \(versionString)", forType: .string)
+        NSPasteboard.general.setString("Northwake \(versionString)", forType: .string)
         copiedVersion = true
         Task {
             try? await Task.sleep(for: .seconds(1.5))

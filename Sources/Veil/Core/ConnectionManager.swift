@@ -153,6 +153,22 @@ final class ConnectionManager {
     var isNetworkSatisfied: Bool = true
     var isSleeping: Bool = false
 
+    // Opt-in Northwake verification is event-driven. The ordinary core
+    // watchdog never initiates an external HTTPS request.
+    var wakeCheckStatus: WakeCheckStatus = .idle
+    var wakeCheckedAt: Date?
+    @ObservationIgnored var wakeCheckTask: Task<Void, Never>?
+    @ObservationIgnored var checkOnRestore = false
+    @ObservationIgnored var observedInitialPath = false
+    @ObservationIgnored var wakeProbe = WakeProbe()
+    @ObservationIgnored var wakeDefaults = UserDefaults.standard
+
+    var canCheckTunnel: Bool {
+        tunActive && mode == .tun && isNetworkSatisfied && !isSleeping
+            && !isReconnecting && switchingServerID == nil && activeServer != nil
+            && wakeCheckStatus != .checking && (store?.settings.mode ?? mode) == .tun
+    }
+
     /// The server we're currently connected to, kept so the watchdog can
     /// transparently restart the tunnel without user input.
     var activeServer: ProxyConfig?
@@ -186,12 +202,12 @@ final class ConnectionManager {
     /// flicker through .connecting and the uptime clock isn't reset.
     var isReconnecting = false
 
-    init(nativeCore: NativeCore = .live) {
+    init(nativeCore: NativeCore = .live, monitorNetwork: Bool = true) {
         self.nativeCore = nativeCore
         localCore.onLog = { [weak self] line in
             Task { @MainActor in self?.appendLog(line) }
         }
-        setupNetworkMonitoring()
+        if monitorNetwork { setupNetworkMonitoring() }
     }
 
     private func monitorLocalCoreExit(attempt: UUID) {
@@ -298,6 +314,9 @@ final class ConnectionManager {
 
     /// Reuse the running selector when the target and routing are unchanged.
     func connect(to server: ProxyConfig, forceTransportRefresh: Bool = false) {
+        if wakeCheckStatus != .reconnecting || !isReconnecting {
+            cancelWakeCheck()
+        }
         connectionAttempt = UUID()
         switchingServerID = nil
         if let store { applyStore(store) }
@@ -630,6 +649,7 @@ final class ConnectionManager {
         activeServerID = serverID
         activeMode = mode
         state = .connected
+        if wakeCheckStatus == .reconnecting { wakeCheckStatus = .idle }
         degradedReason = nil
         isReconnecting = false
         if connectedSince == nil { connectedSince = Date() }
@@ -645,6 +665,7 @@ final class ConnectionManager {
     }
 
     func disconnect() {
+        cancelWakeCheck()
         connectionAttempt = UUID()
         switchingServerID = nil
         networkRecoveryTask?.cancel()
@@ -703,7 +724,7 @@ final class ConnectionManager {
     /// one at a time and in the order it was asked for. They are subprocesses
     /// and XPC calls that can take seconds; run from unordered detached tasks,
     /// a quick disconnect-then-connect could land the "off" after the "on".
-    nonisolated static let transportQueue = DispatchQueue(label: "org.veil.app.transport",
+    nonisolated static let transportQueue = DispatchQueue(label: "io.github.eg5or.northwake.mac.transport",
                                                           qos: .userInitiated)
 
     nonisolated static func enqueueTransport<T: Sendable>(
@@ -742,7 +763,7 @@ final class ConnectionManager {
         if hold, activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiatedAllowingIdleSystemSleep],
-                reason: "Veil is carrying a VPN connection")
+                reason: "Northwake is carrying a VPN connection")
         } else if !hold, let current = activity {
             ProcessInfo.processInfo.endActivity(current)
             activity = nil
@@ -780,6 +801,7 @@ final class ConnectionManager {
         stopCoreLogPump()
         isReconnecting = false
         state = .failed(message)
+        if wakeCheckStatus == .reconnecting { wakeCheckStatus = .failed }
         var fields: [(String, String)] = [("stage", stage)]
         if let detail, !detail.isEmpty { fields.append(("detail", detail)) }
         logEvent(.error, component: .connection, message, fields: fields, attempt: attempt)

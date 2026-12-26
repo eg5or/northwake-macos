@@ -9,14 +9,14 @@ import Security
 /// hand over the account.
 ///
 /// All of it is kept in **one** keychain item holding a small JSON dictionary,
-/// read once per launch and cached in memory. Veil is signed ad hoc, so its
+/// read once per launch and cached in memory. Northwake is signed ad hoc, so its
 /// code hash changes with every build and every release, and macOS then asks
 /// for the keychain password again — with one item that is a single dialog you
 /// can answer with "Always Allow", instead of one per subscription per launch.
 enum Keychain {
 
-    /// Service under which every Veil item is filed.
-    static let service = "com.veil.client"
+    /// Service under which every Northwake item is filed.
+    static let service = "io.github.eg5or.northwake.mac"
 
     /// Account of the item that holds every secret.
     private static let vaultAccount = "vault.v1"
@@ -189,7 +189,7 @@ enum Keychain {
         // never travel to another device via iCloud Keychain.
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         add[kSecAttrSynchronizable as String] = false
-        add[kSecAttrLabel as String] = "Veil"
+        add[kSecAttrLabel as String] = "Northwake"
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 
@@ -238,7 +238,7 @@ enum Keychain {
 enum KeychainAccount {
     /// The URL of a subscription, keyed by its stable identifier.
     static func subscriptionURL(_ id: UUID) -> String { "sub.url.\(id.uuidString)" }
-    /// The HWID Veil presents to one subscription's panel.
+    /// The HWID Northwake presents to one subscription's panel.
     static func subscriptionHWID(_ id: UUID) -> String { "sub.hwid.\(id.uuidString)" }
     /// Bearer token of the old HTTP control API. Only read to delete it.
     static let legacyAPIToken = "api.token"

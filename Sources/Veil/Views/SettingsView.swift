@@ -44,7 +44,7 @@ struct SettingsView: View {
     /// Sections, one per toolbar tab. A single scrolling form of everything is
     /// what made this window taller than the screen in the first place.
     enum Pane: String, CaseIterable, Identifiable {
-        case general, tunnel, subscriptions, advanced
+        case northwake, general, tunnel, subscriptions, advanced
         case rules, groups, dns
 
         var id: String { rawValue }
@@ -64,6 +64,7 @@ struct SettingsView: View {
 
         var title: String {
             switch self {
+            case .northwake:     return "Northwake"
             case .general:       return "General"
             case .tunnel:        return "Tunnel"
             case .subscriptions: return "Subscriptions"
@@ -76,6 +77,7 @@ struct SettingsView: View {
 
         var icon: String {
             switch self {
+            case .northwake:     return "sailboat.fill"
             case .general:       return "gearshape"
             case .tunnel:        return "shield.lefthalf.filled"
             case .subscriptions: return "arrow.down.circle"
@@ -86,7 +88,7 @@ struct SettingsView: View {
             }
         }
 
-        static let app: [Pane] = [.general, .tunnel, .subscriptions, .advanced]
+        static let app: [Pane] = [.northwake, .general, .tunnel, .subscriptions, .advanced]
         static let routingPanes: [Pane] = [.rules, .groups, .dns]
     }
 
@@ -185,6 +187,7 @@ struct SettingsView: View {
         } else {
             Form {
                 switch pane {
+                case .northwake:     NorthwakeSettings()
                 case .general:       generalSections
                 case .tunnel:        tunnelSections
                 case .subscriptions: subscriptionSections
@@ -339,7 +342,7 @@ struct SettingsView: View {
             .disabled(store.settings.hideDockIcon)
             .onChange(of: store.settings.showMenuBarIcon) { _, _ in store.save() }
             Toggle(isOn: $store.settings.hideDockIcon) {
-                HintLabel(loc("Hide the Dock icon"), loc("Runs Veil from the menu bar alone: no Dock tile, no ⌘-Tab entry, no menus at the top of the screen. The window stays reachable through Open Window in the menu bar item, and the app keeps running when you close it."))
+                HintLabel(loc("Hide the Dock icon"), loc("Runs Northwake from the menu bar alone: no Dock tile, no ⌘-Tab entry, no menus at the top of the screen. The window stays reachable through Open Window in the menu bar item, and the app keeps running when you close it."))
             }
             .disabled(!store.settings.showMenuBarIcon)
             .onChange(of: store.settings.hideDockIcon) { _, on in
@@ -403,7 +406,7 @@ struct SettingsView: View {
                 .disabled(!updater.automaticallyChecks)
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: "Veil \(AppVersion.current)")
+                    Text(verbatim: "Northwake \(AppVersion.current)")
                     switch updater.phase {
                     case .checking:
                         Text(loc("Checking for updates…"))
@@ -467,7 +470,7 @@ struct SettingsView: View {
                 )
                 .disabled(connection.modeLocked)
             } label: {
-                HintLabel(loc("Mode"), loc("System Proxy points macOS at Veil's local ports, so only apps that read the system proxy are routed — Telegram, the terminal and anything over UDP are not. TUN takes over a network interface instead, and everything on this Mac goes through it."))
+                HintLabel(loc("Mode"), loc("System Proxy points macOS at Northwake's local ports, so only apps that read the system proxy are routed — Telegram, the terminal and anything over UDP are not. TUN takes over a network interface instead, and everything on this Mac goes through it."))
             }
             .onChange(of: store.settings.mode) { _, m in
                 connection.mode = m; store.save()
@@ -612,7 +615,7 @@ struct SettingsView: View {
                     Text(helperInstalled
                          ? loc("TUN switches servers without asking for a password.")
                          : (helperStale
-                            ? loc("The installed helper was pinned to an older build of Veil and refuses this one, so TUN cannot start.")
+                            ? loc("The installed helper was pinned to an older build of Northwake and refuses this one, so TUN cannot start.")
                             : loc("Install once to stop password prompts on every switch.")))
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -952,5 +955,99 @@ struct SettingsView: View {
         }.value
         helperInstalled = status.ready
         helperStale = status.stale
+    }
+}
+
+private struct NorthwakeSettings: View {
+    @Environment(ServerStore.self) private var store
+    @Environment(ConnectionManager.self) private var connection
+    @Environment(Loc.self) private var loc
+    @AppStorage("northwake.verifyAfterWake") private var verify = false
+    @AppStorage("northwake.startHidden") private var hidden = false
+    @AppStorage("northwake.pin") private var pin = ""
+    @AppStorage("northwake.quiet") private var quiet = false
+
+    private func tr(_ en: String, _ ru: String) -> String { loc.northwake(en, ru) }
+    private var pinned: ProxyConfig? { store.server(withID: UUID(uuidString: pin)) }
+    private var status: String {
+        switch connection.wakeCheckStatus {
+        case .idle:
+            return connection.wakeCheckedAt == nil
+                ? tr("No recent check", "Проверок пока нет")
+                : tr("Tunnel restarted", "Туннель перезапущен")
+        case .checking: return tr("Checking…", "Проверяем…")
+        case .online: return tr("Internet reachable", "Интернет доступен")
+        case .inconclusive: return tr("Unexpected response", "Неожиданный ответ")
+        case .reconnecting: return tr("Reconnecting…", "Переподключение…")
+        case .failed: return tr("Could not reconnect", "Не удалось подключиться")
+        }
+    }
+
+    var body: some View {
+        @Bindable var store = store
+        Section {
+            HStack(spacing: 14) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(verbatim: "Northwake").font(.title2.bold())
+                    Text(connection.isConnected ? connection.activeServerName : loc("Disconnected"))
+                        .lineLimit(1).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Label(store.settings.mode == .tun ? "TUN" : "Proxy", systemImage: "network")
+                    .font(.subheadline.monospaced().bold())
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(.teal.opacity(0.13), in: Capsule())
+            }.padding(.vertical, 4)
+        }
+        Section(tr("Sleep & network changes", "Сон и смена сети")) {
+            Toggle(tr("Verify internet access after wake", "Проверять интернет после сна"), isOn: $verify)
+                .onChange(of: verify) { _, enabled in if !enabled { connection.cancelWakeCheck() } }
+            Text(tr("In TUN mode Northwake checks Apple and Cloudflare over HTTPS. If both are unreachable twice, it reconnects the same server once.",
+                    "В режиме TUN Northwake проверяет Apple и Cloudflare по HTTPS. Если оба сайта дважды недоступны, приложение один раз переподключится к тому же серверу."))
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if verify {
+                HStack {
+                    if connection.wakeCheckStatus == .checking { ProgressView().controlSize(.small) }
+                    Text(status)
+                    if let date = connection.wakeCheckedAt { Text(date, style: .time).foregroundStyle(.secondary) }
+                    Spacer()
+                    Button(tr("Check now", "Проверить")) { connection.checkTunnelNow() }
+                        .disabled(!connection.canCheckTunnel)
+                }
+            }
+        }
+        Section(tr("Startup", "При запуске")) {
+            Toggle(loc("Auto-connect on launch"), isOn: $store.settings.autoConnectOnLaunch)
+                .onChange(of: store.settings.autoConnectOnLaunch) { _, _ in store.save() }
+            if store.settings.autoConnectOnLaunch {
+                LabeledContent(tr("Server", "Сервер")) {
+                    Text(pin.isEmpty ? tr("Last selection", "Последний выбранный") :
+                            (pinned?.name ?? tr("Missing • auto-connect paused", "Сервер удалён • автоподключение приостановлено")))
+                        .lineLimit(2)
+                }
+                HStack {
+                    Button(tr("Pin selected server", "Закрепить выбранный сервер")) {
+                        if let id = store.selectedServerID { pin = id.uuidString }
+                    }.disabled(store.server(withID: store.selectedServerID) == nil)
+                    if !pin.isEmpty {
+                        Button(tr("Unpin", "Открепить")) { pin = "" }
+                    }
+                }
+            }
+            Toggle(tr("Start in menu bar", "Запускать в строке меню"), isOn: $hidden)
+                .onChange(of: hidden) { _, on in
+                    if on { store.settings.showMenuBarIcon = true; store.save() }
+                }
+            Text(tr("To launch at sign-in, also enable Launch at login under General.",
+                    "Для автозапуска включи «Запускать при входе» в разделе «Основные»."))
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        Section(tr("Power", "Энергопотребление")) {
+            Toggle(tr("Pause live traffic counters", "Отключить обновление счётчиков трафика"), isOn: $quiet)
+            Text(tr("Stops live updates even with the main window open. The tunnel stays connected.",
+                    "Счётчики не обновляются даже в открытом окне. Туннель продолжает работать."))
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

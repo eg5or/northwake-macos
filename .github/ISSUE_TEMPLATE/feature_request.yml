@@ -1,12 +1,12 @@
 name: Feature request
-description: Suggest an idea or improvement for Veil for macOS.
+description: Suggest an idea or improvement for Northwake for macOS.
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping shape Veil. Please describe the problem first — a solution is easier to evaluate when the use case is clear.
+        Thanks for helping shape Northwake. Please describe the problem first — a solution is easier to evaluate when the use case is clear.
 
         Search the existing issues first, and do not include subscription URLs, tokens or private server addresses.
   - type: checkboxes
@@ -42,7 +42,7 @@ body:
     id: area
     attributes:
       label: Area
-      description: Which parts of Veil does this touch? Pick all that apply.
+      description: Which parts of Northwake does this touch? Pick all that apply.
       multiple: true
       options:
         - Connection and tunnel modes

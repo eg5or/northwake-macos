@@ -166,7 +166,7 @@ final class ScannerNSView: NSView {
 /// The preview and delegate are attached once on the main actor, before the
 /// first operation. All subsequent session mutations use the same serial queue.
 private final class ScannerCapture: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "org.veil.app.camera", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "io.github.eg5or.northwake.mac.camera", qos: .userInitiated)
     private let session = AVCaptureSession()
     private let output = AVCaptureMetadataOutput()
 

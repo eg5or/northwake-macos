@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// The window Veil shows when a newer release is published.
+/// The window Northwake shows when a newer release is published.
 ///
 /// It is the whole update conversation in one place: what changed, whether to
 /// take it now, and whether to keep asking. Nothing here downloads anything
@@ -52,7 +52,7 @@ struct UpdateWindow: View {
                         }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(loc("Could not install the update")).font(.headline)
-                            Text(String(format: loc("Veil is still running %@."),
+                            Text(String(format: loc("Northwake is still running %@."),
                                         AppVersion.current))
                                 .font(.callout).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -152,7 +152,7 @@ struct UpdateWindow: View {
 
     private var windowTitle: String {
         switch updater.phase {
-        case .downloading: return String(format: loc("Updating %@"), "Veil")
+        case .downloading: return String(format: loc("Updating %@"), "Northwake")
         default: return loc("Software Update")
         }
     }
@@ -173,7 +173,7 @@ struct UpdateWindow: View {
                 VStack(spacing: 4) {
                     Text(loc("You're up to date!"))
                         .font(.headline)
-                    Text(String(format: loc("Veil %@ is currently the newest version available."),
+                    Text(String(format: loc("Northwake %@ is currently the newest version available."),
                                 AppVersion.current))
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -212,7 +212,7 @@ struct UpdateWindow: View {
                 appIcon(size: 56)
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 8) {
-                        Text(loc("A new version of Veil is available!"))
+                        Text(loc("A new version of Northwake is available!"))
                             .font(.headline)
                         Text(verbatim: "\(AppVersion.current) → \(release.version)")
                             .font(.caption2.weight(.semibold).monospacedDigit())
@@ -273,14 +273,14 @@ struct UpdateWindow: View {
     }
 
     private func versionLine(_ release: UpdateChecker.Release) -> String {
-        let template = loc("Veil %@ is now available — you have %@. Would you like to download it now?")
+        let template = loc("Northwake %@ is now available — you have %@. Would you like to download it now?")
         return String(format: template, release.version, AppVersion.current)
     }
 
     private func notes(_ release: UpdateChecker.Release) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: "\(loc("What's New in Veil")) \(release.version)")
+                Text(verbatim: "\(loc("What's New in Northwake")) \(release.version)")
                     .font(.title3).bold()
                 ReleaseNotesMarkdownView(
                     source: release.notes,

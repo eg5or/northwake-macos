@@ -3,24 +3,24 @@
 import AppKit
 import Foundation
 
-/// Claims ownership of the machine-wide resources Veil touches — system proxy,
+/// Claims ownership of the machine-wide resources Northwake touches — system proxy,
 /// TUN helper, and the local MCP socket — so a second instance launched beside
-/// a running Veil (e.g. a dev build or `swift run Veil`) does not treat
+/// a running Northwake (e.g. a dev build or `swift run Veil`) does not treat
 /// the live connection as crash leftovers and tear it down.
 ///
 /// Uses an advisory `flock` lock file so the kernel releases it immediately on
 /// crash or `SIGKILL`, leaving crash recovery intact. Also checks for an
-/// already-running `Veil.app` bundle so older builds that predate the lock
+/// already-running `Northwake.app` bundle so older builds that predate the lock
 /// file are still respected.
 final class InstanceLock: @unchecked Sendable {
-    static let knownBundleIdentifiers: [String] = ["dev.local.veil", "org.veil.app"]
+    static let knownBundleIdentifiers: [String] = ["dev.local.northwake", "io.github.eg5or.northwake.mac"]
 
     private var fd: Int32 = -1
 
     /// True when this process acquired the primary-instance lock.
     var isPrimary: Bool { fd >= 0 }
 
-    /// Attempts to become the primary Veil instance.
+    /// Attempts to become the primary Northwake instance.
     @discardableResult
     func acquire(
         at lockURL: URL = InstanceLock.defaultURL,
@@ -68,7 +68,7 @@ final class InstanceLock: @unchecked Sendable {
         let base = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                 appropriateFor: nil, create: true))
             ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("XrayClient/instance.lock")
+        return base.appendingPathComponent("Northwake/instance.lock")
     }
 
     static func otherBundledInstanceRunning() -> Bool {

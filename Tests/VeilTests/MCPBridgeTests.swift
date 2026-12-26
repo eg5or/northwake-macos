@@ -1,7 +1,7 @@
 import XCTest
 @testable import Veil
 
-/// `Veil mcp` speaks JSON-RPC on stdio. These feed it lines as a client would
+/// `Northwake mcp` speaks JSON-RPC on stdio. These feed it lines as a client would
 /// and check the replies, with the socket replaced by a closure.
 final class MCPBridgeTests: XCTestCase {
 

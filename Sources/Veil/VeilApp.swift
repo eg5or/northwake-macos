@@ -68,7 +68,7 @@ struct VeilApp: App {
         }
         .defaultSize(width: 820, height: 640)
 
-        Window(loc("About Veil"), id: WindowID.about) {
+        Window(loc("About Northwake"), id: WindowID.about) {
             AboutWindow()
                 .veilEnvironment(store: store, connection: connection,
                                  pinger: pinger, loc: loc, control: control,
@@ -142,11 +142,20 @@ struct VeilApp: App {
         // main thread — and auto-connect waits for it, or the cleanup could
         // tear down the tunnel it had just brought up.
         //
-        // Only the primary instance touches machine-wide state: a second Veil
+        // Only the primary instance touches machine-wide state: a second Northwake
         // launched beside a live one would otherwise mistake the running
         // connection for crash leftovers and tear it down.
         if isPrimary {
-            let autoConnectID = store.settings.autoConnectOnLaunch ? store.selectedServerID : nil
+            let defaults = UserDefaults.standard
+            let autoConnectID = NorthwakeStartup.target(
+                enabled: store.settings.autoConnectOnLaunch,
+                selection: store.selectedServerID,
+                pin: defaults.string(forKey: "northwake.pin"))
+            if defaults.bool(forKey: "northwake.startHidden"), store.settings.showMenuBarIcon,
+               store.server(withID: autoConnectID ?? store.selectedServerID) != nil,
+               !store.settings.autoConnectOnLaunch || store.server(withID: autoConnectID) != nil {
+                DispatchQueue.main.async { NSApp.hide(nil) }
+            }
             Task {
                 let restoreErrors = await ConnectionManager.onTransport {
                     // Put back proxy settings a crash left pointing at a dead port
@@ -162,12 +171,13 @@ struct VeilApp: App {
                                         "could not restore saved system proxy settings after previous session",
                                         fields: [("error", summary)])
                 } else if let server = store.server(withID: autoConnectID), !connection.isConnected {
+                    if let autoConnectID { store.select(autoConnectID) }
                     connection.connect(to: server)
                 }
             }
         } else {
             connection.logEvent(.info, component: .app,
-                                "another Veil instance is running — skipping crash cleanup and auto-connect")
+                                "another Northwake instance is running — skipping crash cleanup and auto-connect")
         }
         SubscriptionFetcher.purgeLegacyCache()
         Task { await SubscriptionService.refreshDue(store) }
@@ -211,7 +221,7 @@ struct VeilApp: App {
     /// window was reopened. The system scheduler picks the moment itself, so
     /// the work lands alongside other wake-ups instead of adding its own.
     private func scheduleBackgroundRefresh() {
-        let scheduler = NSBackgroundActivityScheduler(identifier: "org.veil.app.refresh")
+        let scheduler = NSBackgroundActivityScheduler(identifier: "io.github.eg5or.northwake.mac.refresh")
         scheduler.repeats = true
         scheduler.interval = 60 * 60
         scheduler.tolerance = 15 * 60
@@ -606,7 +616,7 @@ private struct VeilCommands: Commands {
                 .keyboardShortcut(",", modifiers: .command)
         }
         CommandGroup(replacing: .appInfo) {
-            Button(loc("About Veil")) { openWindow(id: WindowID.about) }
+            Button(loc("About Northwake")) { openWindow(id: WindowID.about) }
             Button(loc("Check for Updates…")) {
                 Task {
                     await UpdateAlert.runUserCheck(updater, loc: loc) {
@@ -667,8 +677,8 @@ private struct VeilCommands: Commands {
     }
 }
 
-/// Classifies incoming `veil://` URLs between subscription imports (`veil://add/...`)
-/// and silent desktop widget actions (`veil://toggle`, `veil://disconnect`, `veil://connect/...`).
+/// Classifies incoming `northwake://` URLs between subscription imports (`northwake://add/...`)
+/// and silent desktop widget actions (`northwake://toggle`, `northwake://disconnect`, `northwake://connect/...`).
 enum VeilDeepLink: Equatable {
     case addSubscription(String)
     case widget(URL)
@@ -684,7 +694,7 @@ enum VeilDeepLink: Equatable {
     }
 }
 
-/// Carries a pending `veil://add/` subscription URL from `AppDelegate` to `ContentView`,
+/// Carries a pending `northwake://add/` subscription URL from `AppDelegate` to `ContentView`,
 /// including when the app is launched cold or reopened from the menu bar tray.
 @MainActor
 @Observable
@@ -745,6 +755,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         pendingSubscription = subscription
                     }
                 case .widget(let widgetURL):
+                    // A URL can come from any web page. Require local confirmation.
+                    let alert = NSAlert()
+                    alert.messageText = NSLocalizedString("Change VPN connection?", comment: "")
+                    alert.informativeText = NSLocalizedString("An external link requested a VPN change.", comment: "")
+                    alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
+                    alert.addButton(withTitle: NSLocalizedString("Allow", comment: ""))
+                    guard alert.runModal() == .alertSecondButtonReturn else { continue }
                     if let bridge = widgetBridge {
                         bridge.handleURL(widgetURL)
                     } else {
@@ -789,5 +806,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             TunManager.emergencyCleanup()
             instanceLock.release()
         }
+    }
+}
+
+enum NorthwakeStartup {
+    // A missing pin must not silently route through an unintended exit.
+    static func target(enabled: Bool, selection: UUID?, pin: String?) -> UUID? {
+        guard enabled else { return nil }
+        guard let pin, !pin.isEmpty else { return selection }
+        return UUID(uuidString: pin)
     }
 }

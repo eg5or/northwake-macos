@@ -116,7 +116,7 @@ public enum CoreConfigGuard {
             let normalized = (geoDir as NSString).standardizingPath
             if !normalized.hasPrefix("/")
                 || geoDir.contains("..")
-                || !normalized.hasSuffix("/XrayClient/geo") {
+                || !normalized.hasSuffix("/Northwake/geo") {
                 config.removeValue(forKey: "geo_dir")
             } else {
                 config["geo_dir"] = normalized

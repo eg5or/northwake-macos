@@ -5,7 +5,7 @@ import UserNotifications
 import AppKit
 import ServiceManagement
 
-/// Whether Veil appears in the Dock and the ⌘-Tab switcher.
+/// Whether Northwake appears in the Dock and the ⌘-Tab switcher.
 ///
 /// `.accessory` is the same thing `LSUIElement` buys at launch, except it can
 /// be flipped while the app runs. An accessory app keeps its menu bar item and
@@ -67,7 +67,7 @@ enum LoginItem {
 }
 #endif
 
-/// Shows banners and plays sound even while Veil is the active foreground app.
+/// Shows banners and plays sound even while Northwake is the active foreground app.
 private final class ForegroundNotificationDelegate: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
@@ -91,7 +91,7 @@ enum NotificationManager {
     }
 
     /// Installs the foreground presentation delegate so connect/disconnect
-    /// alerts are not silently dropped while Veil is frontmost.
+    /// alerts are not silently dropped while Northwake is frontmost.
     static func installDelegate() {
         guard isAvailable else { return }
         UNUserNotificationCenter.current().delegate = foregroundDelegate

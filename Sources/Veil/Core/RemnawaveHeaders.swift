@@ -3,7 +3,7 @@ import Foundation
 /// Everything a panel tells the client in the response headers of a
 /// subscription fetch.
 ///
-/// Veil used to read three of these (`subscription-userinfo`, `profile-title`,
+/// Northwake used to read three of these (`subscription-userinfo`, `profile-title`,
 /// `announce`) and drop the rest, so the update interval the panel asked for,
 /// its support links and every HWID error were invisible. This type carries the
 /// whole contract.

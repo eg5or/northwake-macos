@@ -40,7 +40,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
         statusItem?.button?.image = NSImage(
             systemSymbolName: symbol,
-            accessibilityDescription: degraded ? "Veil (Warning)" : "Veil"
+            accessibilityDescription: degraded ? "Northwake (Warning)" : "Northwake"
         )
     }
 
@@ -70,7 +70,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             menu.addItem(MenuBarActionItem(loc("Disconnect")) { connection.disconnect() })
             let status: String
             if connection.degradedReason != nil {
-                status = loc("Proxy unavailable · Traffic may bypass Veil")
+                status = loc("Proxy unavailable · Traffic may bypass Northwake")
             } else if connection.isConnected {
                 status = connection.activeServerName
             } else {
@@ -84,6 +84,13 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             menu.addItem(NSMenuItem(title: loc("Select a server"), action: nil, keyEquivalent: ""))
         }
         menu.addItem(.separator())
+
+        if UserDefaults.standard.bool(forKey: "northwake.verifyAfterWake"), connection.canCheckTunnel {
+            menu.addItem(MenuBarActionItem(loc.northwake("Check internet access", "Проверить доступ в интернет")) {
+                connection.checkTunnelNow()
+            })
+            menu.addItem(.separator())
+        }
 
         let choose: (ProxyConfig) -> Void = { [weak store, weak connection] fallback in
             let current = store?.server(withID: fallback.id) ?? fallback
@@ -138,7 +145,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             self?.openWindow?()
             DispatchQueue.main.async { DockIcon.activate() }
         })
-        menu.addItem(MenuBarActionItem(loc("Quit Veil"), keyEquivalent: "q") {
+        menu.addItem(MenuBarActionItem(loc("Quit Northwake"), keyEquivalent: "q") {
             connection.disconnect()
             NSApp.terminate(nil)
         })

@@ -101,7 +101,7 @@ final class HelperValidationTests: XCTestCase {
 }
 
 /// The HWID is the one identifier a panel sees, so where it comes from on a
-/// machine that has never run Veil matters as much as where it is stored.
+/// machine that has never run Northwake matters as much as where it is stored.
 final class DeviceIdentifierTests: XCTestCase {
 
     private var wasUpgrade = false
@@ -144,7 +144,7 @@ final class DeviceIdentifierTests: XCTestCase {
     func testManualIdentifierKeepsWhatThePanelIssued() {
         // Panels hand out identifiers that are not UUID-shaped. Whatever the
         // user pastes is what their provider expects to see, so it is taken as
-        // written rather than folded into Veil's own 16-hex form.
+        // written rather than folded into Northwake's own 16-hex form.
         XCTAssertEqual(DeviceID.normalizedManual("device-42_abc"), "device-42_abc")
     }
 

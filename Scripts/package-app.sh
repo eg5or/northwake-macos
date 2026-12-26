@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Veil.app via Xcode and zips it for distribution.
+# Builds Northwake.app via Xcode and zips it for distribution.
 # Unlike run-app.sh this does not launch the app — it is meant for CI/release.
 # Usage: Scripts/package-app.sh [version] [arch]
 # Without [arch] the build is native; pass x86_64 on an Apple Silicon runner
@@ -15,17 +15,22 @@ fi
 
 VERSION="${1:-$(cat "${ROOT}/VERSION")}"
 ARCH="${2:-$(uname -m)}"
-APP_NAME="Veil"
+APP_NAME="Northwake"
 APP_DIR="${ROOT}/${APP_NAME}.app"
 DIST_DIR="${ROOT}/dist"
 DERIVED="${ROOT}/.build/xcode"
 BUILT_APP="${DERIVED}/Build/Products/Release/${APP_NAME}.app"
 
 ZIP_SUFFIX=""
-if [ "${ARCH}" != "$(uname -m)" ]; then
+if [ "${ARCH}" = "x86_64" ]; then
   ZIP_SUFFIX="-${ARCH}"
 fi
 ZIP_PATH="${DIST_DIR}/${APP_NAME}${ZIP_SUFFIX}.app.zip"
+
+if ! lipo -verify_arch "${ARCH}" Sources/Veil/Resources/veil-core; then
+  echo "Fetch the matching core with TARGET_ARCH=${ARCH} Scripts/fetch-veil-core.sh" >&2
+  exit 1
+fi
 
 echo "Building ${APP_NAME} ${VERSION} (Release, ${ARCH})..."
 xcodebuild \
@@ -42,6 +47,7 @@ xcodebuild \
 
 rm -rf "${APP_DIR}"
 ditto "${BUILT_APP}" "${APP_DIR}"
+codesign --verify --deep --strict "${APP_DIR}"
 
 echo "Zipping..."
 mkdir -p "${DIST_DIR}"

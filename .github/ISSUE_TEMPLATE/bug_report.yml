@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a crash, connection failure, or anything in Veil for macOS that does not work as expected.
+description: Report a crash, connection failure, or anything in Northwake for macOS that does not work as expected.
 title: "[Bug]: "
 labels: ["bug"]
 body:
@@ -18,13 +18,13 @@ body:
       options:
         - label: I searched the existing issues and this is not a duplicate.
           required: true
-        - label: I am running the latest release of Veil, or I have written my version below.
+        - label: I am running the latest release of Northwake, or I have written my version below.
           required: true
   - type: input
     id: app-version
     attributes:
-      label: Veil version
-      description: Shown in Veil → About Veil.
+      label: Northwake version
+      description: Shown in Northwake → About Northwake.
       placeholder: "e.g. 1.20.1"
     validations:
       required: true
@@ -48,9 +48,9 @@ body:
   - type: dropdown
     id: install-source
     attributes:
-      label: How did you install Veil?
+      label: How did you install Northwake?
       options:
-        - GitHub release (Veil.app.zip / Veil-x86_64.app.zip)
+        - GitHub release (Northwake.app.zip / Northwake-x86_64.app.zip)
         - Built from source
         - Other / not sure
     validations:
@@ -104,7 +104,7 @@ body:
       label: Steps to reproduce
       description: List the exact steps so the problem can be reproduced.
       placeholder: |
-        1. Open Veil and switch to TUN.
+        1. Open Northwake and switch to TUN.
         2. Select the server ...
         3. Click Connect.
         4. See the error ...

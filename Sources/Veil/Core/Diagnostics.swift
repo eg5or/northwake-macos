@@ -258,9 +258,9 @@ enum Diagnostics {
         var lines: [String] = []
         let host = input.host
 
-        lines.append("# Veil diagnostics")
+        lines.append("# Northwake diagnostics")
         lines.append("generated: \(AppLog.timestamp(input.generatedAt))")
-        lines.append("retention: in-memory for this session; cleared by Clear logs & diagnostics or quitting Veil")
+        lines.append("retention: in-memory for this session; cleared by Clear logs & diagnostics or quitting Northwake")
         lines.append("")
 
         // Place the captured failure immediately at the top for fast triage.
@@ -316,7 +316,7 @@ enum Diagnostics {
         }
 
         lines.append("## Build")
-        lines.append("app: Veil \(input.appVersion) (\(input.arch))")
+        lines.append("app: Northwake \(input.appVersion) (\(input.arch))")
         lines.append("os: \(input.osName) \(input.osVersion)")
         lines.append("model: \(input.model)")
         lines.append("hwid: \(input.hwidFingerprint)")
@@ -408,12 +408,12 @@ enum Diagnostics {
     private static func render(store: ServerStore, logText: String) -> String {
         var lines: [String] = []
 
-        lines.append("# Veil diagnostics")
+        lines.append("# Northwake diagnostics")
         lines.append("generated: \(AppLog.timestamp())")
         lines.append("")
 
         lines.append("## Build")
-        lines.append("app: Veil \(AppVersion.current) (\(architecture))")
+        lines.append("app: Northwake \(AppVersion.current) (\(architecture))")
         lines.append("os: \(DeviceInfo.osName) \(DeviceInfo.osVersion)")
         lines.append("model: \(DeviceInfo.model)")
         lines.append("hwid: \(Redaction.fingerprint(DeviceID.hwid))")

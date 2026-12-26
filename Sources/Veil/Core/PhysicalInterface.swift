@@ -30,7 +30,7 @@ enum PhysicalInterface {
     }
 
     private static func primaryFromDynamicStore() -> String? {
-        guard let store = SCDynamicStoreCreate(nil, "Veil" as CFString, nil, nil),
+        guard let store = SCDynamicStoreCreate(nil, "Northwake" as CFString, nil, nil),
               let value = SCDynamicStoreCopyValue(store, "State:/Network/Global/IPv4" as CFString)
                 as? [String: Any],
               let name = value["PrimaryInterface"] as? String,
@@ -69,10 +69,10 @@ enum PhysicalInterface {
     private static let primaryKeys = ["State:/Network/Global/IPv4", "State:/Network/Global/IPv6"]
     private static let serviceDNSPatterns = ["^(State|Setup):/Network/Service/[^/]+/DNS$"]
 
-    /// Global DNS can name Veil's own utun. Read DNS from the primary physical
+    /// Global DNS can name Northwake's own utun. Read DNS from the primary physical
     /// services, keeping manual and DHCP addresses in preference order.
     static func physicalDNS() -> DNSConfiguration {
-        guard let store = SCDynamicStoreCreate(nil, "Veil" as CFString, nil, nil),
+        guard let store = SCDynamicStoreCreate(nil, "Northwake" as CFString, nil, nil),
               let values = SCDynamicStoreCopyMultiple(store, primaryKeys as CFArray,
                                                       serviceDNSPatterns as CFArray) as? [String: Any]
         else { return DNSConfiguration(services: [], resolvers: []) }
@@ -117,7 +117,7 @@ enum PhysicalInterface {
             release: { info in Unmanaged<DNSObserver>.fromOpaque(info).release() },
             copyDescription: nil
         )
-        guard let store = SCDynamicStoreCreate(nil, "Veil DNS" as CFString, { _, _, info in
+        guard let store = SCDynamicStoreCreate(nil, "Northwake DNS" as CFString, { _, _, info in
             guard let info else { return }
             Unmanaged<DNSObserver>.fromOpaque(info).takeUnretainedValue().onChange()
         }, &context),
@@ -130,7 +130,7 @@ enum PhysicalInterface {
     /// primary service reports them. Read before the tunnel installs its own
     /// routes, which do not change these keys.
     static func systemGateways() -> [String] {
-        guard let store = SCDynamicStoreCreate(nil, "Veil" as CFString, nil, nil) else { return [] }
+        guard let store = SCDynamicStoreCreate(nil, "Northwake" as CFString, nil, nil) else { return [] }
         return ["State:/Network/Global/IPv4", "State:/Network/Global/IPv6"].compactMap { key in
             guard let value = SCDynamicStoreCopyValue(store, key as CFString) as? [String: Any],
                   let router = value["Router"] as? String, !router.isEmpty else { return nil }

@@ -1,6 +1,6 @@
 # Security Policy
 
-Veil is a macOS VPN client. It runs a privileged launchd helper for TUN mode
+Northwake is a macOS VPN client. It runs a privileged launchd helper for TUN mode
 and launches the bundled Veil Core executable.
 
 ## Supported versions
@@ -18,7 +18,7 @@ long-term-support branches.
 Use GitHub's private vulnerability reporting, which opens a draft advisory
 only the maintainers can see:
 
-<https://github.com/The-Veil-Foundation/veil-macos/security/advisories/new>
+<https://github.com/eg5or/northwake-macos/security/advisories/new>
 
 Please do not open a public issue for a security problem, and do not include
 real subscription URLs, tokens, HWIDs or server addresses — the path of a
@@ -26,15 +26,11 @@ subscription URL *is* the access token. Replace them with placeholders.
 
 What helps:
 
-- the Veil version (Settings → About) and the macOS version;
+- the Northwake version (Settings → About) and the macOS version;
 - whether the connection used System Proxy or TUN mode;
 - the steps that reproduce the problem and what you expected instead;
-- matching log lines from Console, filtered by `org.veil.app` or
-  `org.veil.app.helper`, with any address or token removed.
-
-We aim to acknowledge a report within seven days and to agree on a disclosure
-timeline with you. This is a volunteer project: there is no bug bounty and no
-guaranteed fix date.
+- matching log lines from Console, filtered by `io.github.eg5or.northwake.mac` or
+  `io.github.eg5or.northwake.mac.helper`, with any address or token removed.
 
 ## Scope
 
@@ -45,7 +41,7 @@ Out of scope: vulnerabilities in the upstream projects themselves — report
 those to the relevant upstream maintainers — and anything that already requires
 the user's account, their admin password, or root.
 
-## What Veil already does
+## What Northwake already does
 
 - No third-party Swift dependencies.
 - The default build downloads a pinned Veil Core release and verifies the
@@ -57,9 +53,5 @@ the user's account, their admin password, or root.
   only. MCP mode uses no TCP port and no token.
 - The helper validates every configuration it runs: a size cap, an allowlist
   of sections, no filesystem paths, and loopback-only controllers.
-- Update checks query `https://veil-updates.faustyu.xyz/latest` (open-source
-  Cloudflare Worker in `worker/`, with automatic fallback to the GitHub
-  Releases API) using only `User-Agent: Veil/<version> (macOS <major>; <arch>)`
-  for aggregate daily version counts. No IP addresses, cookies, HWIDs or device
-  identifiers are ever stored, and turning off automatic update checks stops
-  these requests completely.
+- Automatic update checks start disabled. When enabled they go to this project's GitHub Releases endpoint.
+- Optional TUN verification sends HTTPS requests to Apple and Cloudflare. See the [README](README.md) for details.

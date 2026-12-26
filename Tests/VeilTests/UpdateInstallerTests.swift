@@ -30,14 +30,14 @@ final class UpdateInstallerTests: XCTestCase {
 
     func testTranslocatedBundleIsRefused() {
         let translocated = URL(fileURLWithPath:
-            "/private/var/folders/ab/xy/T/AppTranslocation/ABC-123/d/Veil.app")
+            "/private/var/folders/ab/xy/T/AppTranslocation/ABC-123/d/Northwake.app")
         XCTAssertEqual(UpdateInstaller.blocker(for: translocated), .translocated)
     }
 
     func testBundleInAReadOnlyDirectoryIsRefused() throws {
         let parent = scratch.appendingPathComponent("locked", isDirectory: true)
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
-        let bundle = try makeBundle(at: parent.appendingPathComponent("Veil.app"),
+        let bundle = try makeBundle(at: parent.appendingPathComponent("Northwake.app"),
                                     version: "1.0.0")
         try FileManager.default.setAttributes([.posixPermissions: 0o555],
                                               ofItemAtPath: parent.path)
@@ -49,7 +49,7 @@ final class UpdateInstallerTests: XCTestCase {
     }
 
     func testWritableBundleIsAllowed() throws {
-        let bundle = try makeBundle(at: scratch.appendingPathComponent("Veil.app"),
+        let bundle = try makeBundle(at: scratch.appendingPathComponent("Northwake.app"),
                                     version: "1.0.0")
         XCTAssertNil(UpdateInstaller.blocker(for: bundle))
     }
@@ -57,10 +57,10 @@ final class UpdateInstallerTests: XCTestCase {
     // MARK: - What the script actually does
 
     func testScriptSwapsTheBundleAndRecordsSuccess() throws {
-        let target = try makeBundle(at: scratch.appendingPathComponent("Veil.app"),
+        let target = try makeBundle(at: scratch.appendingPathComponent("Northwake.app"),
                                     version: "1.0.0")
         let staging = scratch.appendingPathComponent("staging", isDirectory: true)
-        let payload = try makeBundle(at: staging.appendingPathComponent("Veil.app"),
+        let payload = try makeBundle(at: staging.appendingPathComponent("Northwake.app"),
                                      version: "2.0.0")
 
         try runScript(newBundle: payload, target: target, expectedVersion: "2.0.0")
@@ -71,9 +71,9 @@ final class UpdateInstallerTests: XCTestCase {
     }
 
     func testScriptRestoresTheOldBundleWhenThePayloadIsGone() throws {
-        let target = try makeBundle(at: scratch.appendingPathComponent("Veil.app"),
+        let target = try makeBundle(at: scratch.appendingPathComponent("Northwake.app"),
                                     version: "1.0.0")
-        let missing = scratch.appendingPathComponent("nowhere/Veil.app")
+        let missing = scratch.appendingPathComponent("nowhere/Northwake.app")
 
         try runScript(newBundle: missing, target: target, expectedVersion: "2.0.0")
 
@@ -86,12 +86,12 @@ final class UpdateInstallerTests: XCTestCase {
     }
 
     func testScriptRollsBackWhenTheCopiedBundleIsTheWrongVersion() throws {
-        let target = try makeBundle(at: scratch.appendingPathComponent("Veil.app"),
+        let target = try makeBundle(at: scratch.appendingPathComponent("Northwake.app"),
                                     version: "1.0.0")
         let staging = scratch.appendingPathComponent("staging", isDirectory: true)
         // A payload that unpacked to something other than what was offered:
         // the swap must not be reported as an install.
-        let payload = try makeBundle(at: staging.appendingPathComponent("Veil.app"),
+        let payload = try makeBundle(at: staging.appendingPathComponent("Northwake.app"),
                                      version: "1.0.0")
 
         try runScript(newBundle: payload, target: target, expectedVersion: "2.0.0")
@@ -115,7 +115,7 @@ final class UpdateInstallerTests: XCTestCase {
 
     private func backupPath(for target: URL) -> String {
         target.deletingLastPathComponent()
-            .appendingPathComponent("Veil.old.app").path
+            .appendingPathComponent("Northwake.old.app").path
     }
 
     /// Runs the generated script to completion, standing in for the app that
@@ -154,7 +154,7 @@ final class UpdateInstallerTests: XCTestCase {
         try FileManager.default.createDirectory(at: contents,
                                                 withIntermediateDirectories: true)
         let plist: [String: Any] = [
-            "CFBundleIdentifier": "org.veil.app",
+            "CFBundleIdentifier": "io.github.eg5or.northwake.mac",
             "CFBundleShortVersionString": version,
             "CFBundleVersion": version
         ]

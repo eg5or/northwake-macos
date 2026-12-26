@@ -4,7 +4,7 @@ import os
 /// Fetches a subscription URL and decodes it into servers + panel metadata.
 enum SubscriptionFetcher {
 
-    private static let log = Logger(subsystem: "com.veil.client", category: "sub-fetch")
+    private static let log = Logger(subsystem: "io.github.eg5or.northwake.mac", category: "sub-fetch")
 
     /// A session that never caches. `URLSession.shared` keeps responses in the
     /// on-disk `URLCache` and serves them back whenever a panel or the CDN in
@@ -77,7 +77,7 @@ enum SubscriptionFetcher {
     ///   - hwid: identifier to present, or nil to send none.
     ///   - userAgent: override for panels with custom Response Rules. When nil,
     ///     automatic mode probes with the Happ preset first and uses it if the
-    ///     panel returns a full config; otherwise it falls back to Veil's own
+    ///     panel returns a full config; otherwise it falls back to Northwake's own
     ///     User-Agent.
     static func fetch(_ urlString: String,
                       hwid: String? = nil,
@@ -108,11 +108,11 @@ enum SubscriptionFetcher {
             if result.payload.format.isFullConfig && !result.payload.servers.isEmpty {
                 return result
             }
-            log.info("automatic probe did not return a full config (format=\(result.payload.format.rawValue, privacy: .public)); retrying with Veil User-Agent")
+            log.info("automatic probe did not return a full config (format=\(result.payload.format.rawValue, privacy: .public)); retrying with Northwake User-Agent")
         } catch FetchError.maxDevicesReached {
             throw FetchError.maxDevicesReached
         } catch {
-            log.info("automatic Happ probe failed (\(error.localizedDescription, privacy: .public)); retrying with Veil User-Agent")
+            log.info("automatic probe failed, retrying with the default User-Agent")
         }
         return try await fallback()
     }
@@ -145,14 +145,6 @@ enum SubscriptionFetcher {
         if let hwid, !hwid.isEmpty {
             request.setValue(hwid, forHTTPHeaderField: "X-Hwid")
         }
-
-        // Never log the URL itself: its path is the subscription token.
-        log.info("""
-            subscription fetch host=\(Redaction.url(urlString), privacy: .public) \
-            hwid=\(Redaction.fingerprint(hwid), privacy: .public) \
-            device=\(DeviceInfo.model, privacy: .public) \
-            os=\(DeviceInfo.osName, privacy: .public) \(DeviceInfo.osVersion, privacy: .public)
-            """)
 
         let (fileURL, response) = try await session.download(for: request)
         defer { try? FileManager.default.removeItem(at: fileURL) }
@@ -189,13 +181,6 @@ enum SubscriptionFetcher {
         }
 
         let payload = BalancerGrouper.applied(to: SubscriptionPayloadParser.parse(body))
-
-        log.info("""
-            subscription decoded format=\(payload.format.rawValue, privacy: .public) \
-            servers=\(payload.servers.count, privacy: .public) \
-            groups=\(payload.groups.count, privacy: .public) \
-            hwid-status=\(metadata.hwidStatus.rawValue, privacy: .public)
-            """)
 
         return Result(payload: payload, metadata: metadata)
     }

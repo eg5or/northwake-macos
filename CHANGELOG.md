@@ -1,4 +1,15 @@
-# Changelog
+# Northwake changelog
+
+## [0.1.0] — 2026-12-27
+
+- Added optional post-wake HTTPS verification, a bounded reconnect and manual checks.
+- Added a pinned launch server, menu bar startup and a live counter pause.
+- Separated app data, ports, credentials, update source, helper, URL scheme and widget identity.
+- Require confirmation for external connection actions. Avoid recording rejected links and device details in subscription diagnostics.
+- Pin both core archive checksums. Require a release digest and verify the app identity and signature for in-app updates.
+- Based on upstream commit `7828193`. This is an independent preview. Do not run two full-tunnel clients simultaneously.
+
+# Upstream history
 
 All notable changes to Veil are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).

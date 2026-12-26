@@ -1,6 +1,6 @@
 name: Veil
 options:
-  bundleIdPrefix: org.veil
+  bundleIdPrefix: io.github.eg5or.northwake
   deploymentTarget:
     macOS: "14.0"
   xcodeVersion: "27.2"
@@ -47,7 +47,7 @@ targets:
       base:
         PRODUCT_NAME: VeilWidgets
         PRODUCT_MODULE_NAME: VeilWidgets
-        PRODUCT_BUNDLE_IDENTIFIER: org.veil.app.widgets
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.eg5or.northwake.mac.widgets
         INFOPLIST_FILE: Config/VeilWidgets-Info.plist
         CODE_SIGN_ENTITLEMENTS: Config/VeilWidgets.entitlements
         SKIP_INSTALL: YES
@@ -78,9 +78,9 @@ targets:
         buildPhase: resources
     settings:
       base:
-        PRODUCT_NAME: Veil
+        PRODUCT_NAME: Northwake
         PRODUCT_MODULE_NAME: Veil
-        PRODUCT_BUNDLE_IDENTIFIER: org.veil.app
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.eg5or.northwake.mac
         INFOPLIST_FILE: Config/Veil-Info.plist
         CODE_SIGN_ENTITLEMENTS: Config/Veil.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -167,9 +167,9 @@ targets:
       - target: VeilWidgetShared
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.veil.app.tests
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.eg5or.northwake.mac.tests
         GENERATE_INFOPLIST_FILE: YES
-        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Veil.app/Contents/MacOS/Veil
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Northwake.app/Contents/MacOS/Northwake
         BUNDLE_LOADER: $(TEST_HOST)
 
 schemes:

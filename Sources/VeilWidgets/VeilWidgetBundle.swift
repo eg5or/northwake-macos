@@ -38,7 +38,7 @@ struct VeilStatusWidget: Widget {
         StaticConfiguration(kind: kind, provider: VeilWidgetProvider()) { entry in
             VeilWidgetEntryView(entry: entry)
         }
-        .configurationDisplayName("Veil VPN")
+        .configurationDisplayName("Northwake VPN")
         .description("Check tunnel status, connect or disconnect, and switch servers right from your desktop.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }

@@ -14,10 +14,10 @@ struct VeilMainWindow<Content: View>: Scene {
     @ViewBuilder var content: () -> Content
 
     var body: some Scene {
-        Window("Veil", id: WindowID.main, content: content)
+        Window("Northwake", id: WindowID.main, content: content)
             .windowStyle(.hiddenTitleBar)
             // URL events are routed explicitly by AppDelegate so silent widget links
-            // do not pop open the main window when Veil is closed to the menu bar.
+            // do not pop open the main window when Northwake is closed to the menu bar.
             .handlesExternalEvents(matching: [])
     }
 }

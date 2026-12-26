@@ -43,7 +43,7 @@ enum UpdateAlert {
         alert.icon = NSApplication.shared.applicationIconImage
         alert.messageText = loc("You're up to date!")
         alert.informativeText = String(
-            format: loc("Veil %@ is currently the newest version available."),
+            format: loc("Northwake %@ is currently the newest version available."),
             AppVersion.current)
         alert.addButton(withTitle: loc("OK"))
         alert.addButton(withTitle: loc("Version History"))

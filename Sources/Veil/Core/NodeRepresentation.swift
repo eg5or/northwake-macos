@@ -2,7 +2,7 @@ import Foundation
 
 /// A node, written out in whichever form the user wants to read or edit it in.
 ///
-/// Veil parses share links and subscription bodies into `ProxyConfig`, and that
+/// Northwake parses share links and subscription bodies into `ProxyConfig`, and that
 /// is the only thing the app has ever shown. A WireGuard peer pasted as a
 /// `wg-quick` file then becomes a name and nothing else: there is no way to see
 /// what was understood, and no way to correct it. These are the three forms a
@@ -42,7 +42,7 @@ enum NodeRepresentation {
             case .notJSON:
                 return "This is not valid JSON."
             case .noNodeInJSON:
-                return "This JSON does not describe a server Veil can connect to."
+                return "This JSON does not describe a server Northwake can connect to."
             case .incompleteConf:
                 return "This WireGuard config is missing an address, a private key or a peer."
             }

@@ -52,19 +52,19 @@ final class WidgetSharedTests: XCTestCase {
 
     func testDeepLinkRoutesSubscriptionsAndWidgetActionsWithoutConflict() throws {
         let subTarget = "https://panel.example.com/sub/token?sig=a%2Bb"
-        let addURL = try XCTUnwrap(URL(string: "veil://add/" + subTarget))
+        let addURL = try XCTUnwrap(URL(string: "northwake://add/" + subTarget))
         XCTAssertEqual(VeilDeepLink.parse(addURL), .addSubscription(subTarget))
 
-        let toggleURL = try XCTUnwrap(URL(string: "veil://toggle"))
+        let toggleURL = try XCTUnwrap(URL(string: "northwake://toggle"))
         XCTAssertEqual(VeilDeepLink.parse(toggleURL), .widget(toggleURL))
 
-        let disconnectURL = try XCTUnwrap(URL(string: "veil://disconnect"))
+        let disconnectURL = try XCTUnwrap(URL(string: "northwake://disconnect"))
         XCTAssertEqual(VeilDeepLink.parse(disconnectURL), .widget(disconnectURL))
 
-        let connectURL = try XCTUnwrap(URL(string: "veil://connect/11111111-1111-1111-1111-111111111111"))
+        let connectURL = try XCTUnwrap(URL(string: "northwake://connect/11111111-1111-1111-1111-111111111111"))
         XCTAssertEqual(VeilDeepLink.parse(connectURL), .widget(connectURL))
 
-        let unknownURL = try XCTUnwrap(URL(string: "veil://unknown/path"))
+        let unknownURL = try XCTUnwrap(URL(string: "northwake://unknown/path"))
         XCTAssertNil(VeilDeepLink.parse(unknownURL))
 
         let otherScheme = try XCTUnwrap(URL(string: "https://example.com/toggle"))

@@ -1,7 +1,7 @@
 import XCTest
 @testable import Veil
 
-/// The system proxy state Veil saves before replacing it, and puts back on
+/// The system proxy state Northwake saves before replacing it, and puts back on
 /// disconnect.
 final class SystemProxyStateTests: XCTestCase {
 

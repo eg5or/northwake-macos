@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 ///
 /// The connection list answers "what am I connecting through". This answers
 /// "what is in my list and why" — which source produced a node, what the source
-/// actually returned, and, for a node Veil owns, what it is made of. A
+/// actually returned, and, for a node Northwake owns, what it is made of. A
 /// WireGuard peer that today shows up as a name and nothing else is readable
 /// and editable here.
 struct SourcesView: View {
@@ -322,7 +322,7 @@ struct SourcesView: View {
         )
     }
 
-    /// Which client Veil presents itself as to this panel. Changing it
+    /// Which client Northwake presents itself as to this panel. Changing it
     /// refetches at once, so the user sees the format change in the row above.
     private func requestAsControls(_ source: Subscription) -> some View {
         let id = source.id
@@ -640,7 +640,7 @@ private struct SourceNodeRow: View {
 // MARK: - One node, in the form the user wants it
 
 /// Shows a node as its `wg-quick` file, its outbound JSON, or its share link —
-/// and, when Veil owns it, lets that text be edited and checked by the core
+/// and, when Northwake owns it, lets that text be edited and checked by the core
 /// that will run it.
 struct NodeEditorSheet: View {
     @Environment(ServerStore.self) private var store

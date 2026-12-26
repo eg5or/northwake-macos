@@ -20,11 +20,11 @@ enum PrivilegedHelper {
         var errorDescription: String? {
             switch self {
             case .notInstalled:
-                return "The Veil helper is not installed."
+                return "The Northwake helper is not installed."
             case .versionMismatch(let installed, let expected):
                 return "The installed helper speaks version \(installed), this build needs \(expected). Reinstall it in Settings."
             case .unreachable(let message):
-                return "Could not reach the Veil helper: \(message)"
+                return "Could not reach the Northwake helper: \(message)"
             case .failed(let message):
                 return message
             }

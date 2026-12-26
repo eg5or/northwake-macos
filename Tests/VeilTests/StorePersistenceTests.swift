@@ -188,7 +188,7 @@ final class StorePersistenceTests: XCTestCase {
         XCTAssertEqual(reopened.allServers, [server])
         XCTAssertEqual(reopened.selectedServerID, server.id)
         XCTAssertEqual(reopened.settings.nodeAnnotations[server.id]?.nameOverride, "My Node")
-        XCTAssertEqual(reopened.settings.socksPort, 10808)
+        XCTAssertEqual(reopened.settings.socksPort, 11808)
         XCTAssertTrue(reopened.settings.notifyOnConnect)
         XCTAssertEqual(reopened.settings.experienceMode, .simple)
         XCTAssertFalse(reopened.settings.showSourcesTab)

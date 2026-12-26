@@ -4,7 +4,165 @@ import Foundation
 import Network
 import SystemConfiguration
 
+/// Public connectivity probes are independent of the core's local health
+/// endpoint. No user-provided URL, token or shared URL storage is involved.
+enum WakeCheckStatus: Equatable, Sendable {
+    case idle, checking, online, inconclusive, reconnecting, failed
+}
+
+struct WakeProbe: Sendable {
+    enum Result: Sendable, Equatable { case online, inconclusive, unreachable }
+
+    enum Endpoint: String, CaseIterable, Sendable {
+        case apple = "https://www.apple.com/library/test/success.html"
+        case cloudflare = "https://cp.cloudflare.com/generate_204"
+
+        func classify(status: Int, body: Data) -> Result {
+            switch self {
+            case .cloudflare:
+                return status == 204 && body.isEmpty ? .online : .inconclusive
+            case .apple:
+                let html = String(decoding: body, as: UTF8.self).lowercased()
+                return status == 200 && html.contains("<body>success</body>") ? .online : .inconclusive
+            }
+        }
+    }
+
+    var request: @Sendable (Endpoint) async -> Result = WakeProbe.fetch
+    var retryDelay: Duration = .seconds(2)
+
+    /// A valid response from either service is enough. Never force a
+    /// reconnect for HTTP errors, login redirects or certificate failures.
+    func verify() async throws -> Result {
+        for round in 1...2 {
+            try Task.checkCancellation()
+            async let apple = request(.apple)
+            async let cloudflare = request(.cloudflare)
+            let pair = await [apple, cloudflare]
+            try Task.checkCancellation()
+            if pair.contains(.online) { return .online }
+            if pair.contains(.inconclusive) { return .inconclusive }
+            if round == 1 { try await Task.sleep(for: retryDelay) }
+        }
+        return .unreachable
+    }
+
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest,
+                        completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    static func configuration() -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.urlCredentialStorage = nil
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        config.waitsForConnectivity = false
+        config.timeoutIntervalForRequest = 4
+        config.timeoutIntervalForResource = 4
+        return config
+    }
+
+    private static func fetch(_ endpoint: Endpoint) async -> Result {
+        let session = URLSession(configuration: configuration())
+        defer { session.invalidateAndCancel() }
+        do {
+            try Task.checkCancellation()
+            var request = URLRequest(url: URL(string: endpoint.rawValue)!)
+            request.setValue("ConnectivityCheck", forHTTPHeaderField: "User-Agent")
+            let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirect())
+            guard let http = response as? HTTPURLResponse else { return .inconclusive }
+            var body = Data()
+            for try await byte in bytes {
+                guard body.count < 1024 else { return .inconclusive }
+                body.append(byte)
+            }
+            return endpoint.classify(status: http.statusCode, body: body)
+        } catch let error as URLError {
+            switch error.code {
+            case .timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+                 .networkConnectionLost, .notConnectedToInternet:
+                return .unreachable
+            default:
+                return .inconclusive
+            }
+        } catch {
+            return .inconclusive
+        }
+    }
+}
+
 extension ConnectionManager {
+    // MARK: - Northwake post-wake verification
+
+    static let verifyAfterWakeKey = "northwake.verifyAfterWake"
+
+    func cancelWakeCheck() {
+        wakeCheckTask?.cancel()
+        wakeCheckTask = nil
+        checkOnRestore = false
+        wakeCheckStatus = .idle
+        wakeCheckedAt = nil
+    }
+
+    func checkTunnelNow() {
+        beginWakeCheck(after: .zero)
+    }
+
+    /// The initial delay gives the native route refresh time to settle.
+    /// A second event during this check cannot schedule a parallel retry.
+    private func beginWakeCheck(after delay: Duration = .seconds(4)) {
+        guard wakeDefaults.bool(forKey: Self.verifyAfterWakeKey), canCheckTunnel else { return }
+        let attempt = connectionAttempt
+        let probe = wakeProbe
+        wakeCheckStatus = .checking
+        wakeCheckedAt = nil
+        wakeCheckTask = Task { [weak self] in
+            let token = NotificationCenter.default.addObserver(
+                forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, !self.wakeDefaults.bool(forKey: Self.verifyAfterWakeKey) else { return }
+                    self.cancelWakeCheck()
+                }
+            }
+            defer { NotificationCenter.default.removeObserver(token) }
+            do {
+                try await Task.sleep(for: delay)
+                guard self?.wakeDefaults.bool(forKey: Self.verifyAfterWakeKey) == true else {
+                    if !Task.isCancelled { self?.cancelWakeCheck() }
+                    return
+                }
+                let result = try await probe.verify()
+                guard let self, !Task.isCancelled, self.connectionAttempt == attempt else { return }
+                self.wakeCheckTask = nil
+                self.wakeCheckStatus = .idle
+                guard self.canCheckTunnel, self.wakeDefaults.bool(forKey: Self.verifyAfterWakeKey) else { return }
+                self.wakeCheckedAt = Date()
+                switch result {
+                case .online:
+                    self.wakeCheckStatus = .online
+                case .inconclusive:
+                    self.wakeCheckStatus = .inconclusive
+                case .unreachable:
+                    guard self.autoReconnect else { self.wakeCheckStatus = .failed; return }
+                    self.wakeCheckStatus = .reconnecting
+                    self.logEvent(.warn, component: .network,
+                                  "two connectivity checks failed — restarting TUN", attempt: attempt)
+                    self.reconnect(forceTransportRefresh: true)
+                }
+            } catch {
+                // A sleep, path loss, preference change or new connection
+                // already cancelled this task and owns the visible state.
+            }
+        }
+    }
 
     // MARK: - Watchdog / auto-reconnect
 
@@ -103,10 +261,16 @@ extension ConnectionManager {
         }
     }
 
-    private func handleNetworkChange(satisfied: Bool) {
+    func handleNetworkChange(satisfied: Bool) {
         let restored = satisfied && !isNetworkSatisfied
+        let lost = observedInitialPath && !satisfied && isNetworkSatisfied
+        observedInitialPath = true
         isNetworkSatisfied = satisfied
         guard satisfied else {
+            if lost {
+                cancelWakeCheck()
+                checkOnRestore = tunActive && wakeDefaults.bool(forKey: Self.verifyAfterWakeKey)
+            }
             lastNetwork = nil
             networkRecoveryTask?.cancel()
             stopWatchdog()
@@ -115,20 +279,27 @@ extension ConnectionManager {
         let needsForcedRefresh = restored || lastNetwork == nil
         if needsForcedRefresh { startWatchdog(initialDelay: .seconds(3)) }
         scheduleNetworkRefresh(force: needsForcedRefresh)
+        if restored && checkOnRestore && !isSleeping {
+            checkOnRestore = false
+            beginWakeCheck()
+        }
     }
 
-    private func handleWillSleep() {
+    func handleWillSleep() {
+        cancelWakeCheck()
         isSleeping = true
         lastNetwork = nil
         networkRecoveryTask?.cancel()
         stopWatchdog()
     }
 
-    private func handleDidWake() {
+    func handleDidWake() {
         isSleeping = false
         lastNetwork = nil
         startWatchdog(initialDelay: .seconds(3))
         scheduleNetworkRefresh(force: true, delay: .seconds(1))
+        checkOnRestore = !isNetworkSatisfied && tunActive && wakeDefaults.bool(forKey: Self.verifyAfterWakeKey)
+        if isNetworkSatisfied { beginWakeCheck() }
     }
 
     /// DNS and path notifications can describe the same transition. Coalesce

@@ -195,7 +195,7 @@ final class CommunityListManager {
         let base = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                 appropriateFor: nil, create: true))
             ?? fm.temporaryDirectory
-        let dir = base.appendingPathComponent("XrayClient/lists", isDirectory: true)
+        let dir = base.appendingPathComponent("Northwake/lists", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }

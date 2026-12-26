@@ -1,9 +1,9 @@
 import Foundation
 
-/// File helpers that keep Veil's on-disk state private to the user account.
+/// File helpers that keep Northwake's on-disk state private to the user account.
 ///
 /// Application Support is world-readable by default on macOS, and the store
-/// holds server addresses, UUIDs and passwords. Every directory Veil creates is
+/// holds server addresses, UUIDs and passwords. Every directory Northwake creates is
 /// `0700` and every file it writes is `0600`, written atomically so a crash
 /// mid-write cannot leave a truncated config behind.
 enum SecureFile {

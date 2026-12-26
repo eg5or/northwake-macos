@@ -97,7 +97,7 @@ extension ConnectionManager {
         }
     }
 
-    /// Formats a structured Veil event, appends it to the bounded lifecycle
+    /// Formats a structured Northwake event, appends it to the bounded lifecycle
     /// ring buffer, mirrors a redacted copy to `os.Logger`, and writes it to
     /// the UI log buffer.
     func logEvent(_ level: AppLog.Level,

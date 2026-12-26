@@ -34,7 +34,7 @@ enum UpdateInstaller {
     /// shows it next to everything else the machine logs.
     static var logPath: String {
         let base = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/Veil", isDirectory: true)
+            .appendingPathComponent("Library/Logs/Northwake", isDirectory: true)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         return base.appendingPathComponent("update.log").path
     }

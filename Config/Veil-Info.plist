@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Veil</string>
+	<string>Northwake</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIconName</key>
@@ -29,7 +29,7 @@
 			<string>$(PRODUCT_BUNDLE_IDENTIFIER).subscription</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>veil</string>
+				<string>northwake</string>
 			</array>
 		</dict>
 	</array>
@@ -40,7 +40,7 @@
 	<key>LSUIElement</key>
 	<false/>
 	<key>NSCameraUsageDescription</key>
-	<string>Veil uses the camera to scan server QR codes.</string>
+	<string>Northwake uses the camera to scan server QR codes.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

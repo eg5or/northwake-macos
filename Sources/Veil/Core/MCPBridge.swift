@@ -2,17 +2,17 @@
 #if os(macOS)
 import Foundation
 
-/// `Veil mcp` — a Model Context Protocol server on stdin/stdout.
+/// `Northwake mcp` — a Model Context Protocol server on stdin/stdout.
 ///
 /// An assistant's config points at the app binary itself:
 ///
-///     { "mcpServers": { "veil": {
-///         "command": "/Applications/Veil.app/Contents/MacOS/Veil",
+///     { "mcpServers": { "northwake": {
+///         "command": "/Applications/Northwake.app/Contents/MacOS/Northwake",
 ///         "args": ["mcp"] } } }
 ///
 /// The process it starts is not the app: it holds no servers and no tunnel.
 /// It translates each tool call into a control-API request and sends it to the
-/// running Veil over `ControlSocket`, so the window and the assistant always
+/// running Northwake over `ControlSocket`, so the window and the assistant always
 /// edit the same live state. When the user has turned on No AI the socket is
 /// not there, and every call says so instead of doing anything.
 enum MCPBridge {
@@ -51,7 +51,7 @@ enum MCPBridge {
             return success(id: id, result: [
                 "protocolVersion": requested ?? latestProtocolVersion,
                 "capabilities": ["tools": [String: Any]()],
-                "serverInfo": ["name": "veil", "title": "Veil", "version": version],
+                "serverInfo": ["name": "northwake", "title": "Northwake", "version": version],
                 "instructions": instructions
             ])
         case "ping":
@@ -265,7 +265,7 @@ enum MCPBridge {
     }
 
     static let instructions = """
-    Veil is the VPN client on this Mac. These tools read and change how its \
+    Northwake is the VPN client on this Mac. These tools read and change how its \
     traffic is routed: sources -> servers -> groups -> rules -> the profile a core runs.
     - Start with get_state.
     - To send an application through a server: find_apps for its executable name, \
@@ -285,16 +285,16 @@ enum MCPBridge {
         if let reply = exchange(call, socketPath: path) { return reply }
 
         if noAIIsOn() {
-            return Reply(ok: false, text: "No AI is switched on in Veil (Settings → Advanced), so assistants cannot read or change it. Ask the user to switch it off if they want this.")
+            return Reply(ok: false, text: "No AI is switched on in Northwake (Settings → Advanced), so assistants cannot read or change it. Ask the user to switch it off if they want this.")
         }
         guard launchApp() else {
-            return Reply(ok: false, text: "Veil is not running and could not be started.")
+            return Reply(ok: false, text: "Northwake is not running and could not be started.")
         }
         for _ in 0..<40 {
             usleep(250_000)
             if let reply = exchange(call, socketPath: path) { return reply }
         }
-        return Reply(ok: false, text: "Veil did not answer. Open the app and try again.")
+        return Reply(ok: false, text: "Northwake did not answer. Open the app and try again.")
     }
 
     /// One request over the socket, or nil when nothing is listening.
@@ -333,7 +333,7 @@ enum MCPBridge {
     static func parse(_ response: Data) -> Reply {
         guard let split = response.range(of: Data("\r\n\r\n".utf8)),
               let head = String(data: response[..<split.lowerBound], encoding: .utf8) else {
-            return Reply(ok: false, text: "Veil sent an unreadable answer.")
+            return Reply(ok: false, text: "Northwake sent an unreadable answer.")
         }
         let status = Int(head.split(separator: " ").dropFirst().first ?? "") ?? 500
         let text = String(decoding: response[split.upperBound...], as: UTF8.self)
@@ -354,7 +354,7 @@ enum MCPBridge {
     private static func launchApp() -> Bool {
         let bundle = Bundle.main.bundleURL
         guard bundle.pathExtension == "app" else {
-            log("not inside an app bundle, cannot start Veil")
+            log("not inside an app bundle, cannot start Northwake")
             return false
         }
         let open = Process()

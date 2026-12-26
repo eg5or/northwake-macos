@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   release:
-    name: Build & Publish Veil.app
+    name: Build & Publish Northwake.app
     # macos-26 (Tahoe) ships the macOS 26 SDK. Linking against it is what
     # enables the modern Liquid Glass / Tahoe look — an app built against the
     # macOS 15 SDK renders in legacy style even when run on macOS 26+.
@@ -88,7 +88,7 @@ jobs:
             -destination "platform=macOS" \
             test
 
-      - name: Package Veil.app
+      - name: Package Northwake.app
         run: Scripts/package-app.sh "${{ steps.version.outputs.version }}"
 
       # The release body is the CHANGELOG section for this version, so what a
@@ -114,17 +114,17 @@ jobs:
           target_commitish: ${{ github.sha }}
           draft: ${{ inputs.draft }}
           prerelease: ${{ inputs.prerelease }}
-          name: Veil ${{ steps.version.outputs.version }}
+          name: Northwake ${{ steps.version.outputs.version }}
           body_path: release-notes.md
           generate_release_notes: true
-          files: dist/Veil.app.zip
+          files: dist/Northwake.app.zip
 
   # The default archive is arm64-only (macos-26 runners are Apple Silicon), so
   # an Intel Mac refuses to open it with "not supported on this Mac". Cross-build
   # a second app with Intel cores and attach it to the same release. It runs
   # after `release` so the two jobs do not race to create the release.
   release-intel:
-    name: Build Veil.app for Intel
+    name: Build Northwake.app for Intel
     needs: release
     runs-on: macos-26
     steps:
@@ -138,7 +138,7 @@ jobs:
           TARGET_ARCH: x86_64
         run: Scripts/fetch-veil-core.sh
 
-      - name: Build & package Veil.app (x86_64)
+      - name: Build & package Northwake.app (x86_64)
         run: Scripts/package-app.sh "${{ needs.release.outputs.version }}" x86_64
 
       - name: Publish Intel build
@@ -147,23 +147,4 @@ jobs:
           tag_name: ${{ needs.release.outputs.tag }}
           draft: ${{ inputs.draft }}
           prerelease: ${{ inputs.prerelease }}
-          files: dist/Veil-x86_64.app.zip
-
-      - name: Push latest release to update proxy cache
-        if: ${{ !inputs.draft && !inputs.prerelease }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          UPDATE_PUBLISH_TOKEN: ${{ secrets.UPDATE_PUBLISH_TOKEN }}
-          UPDATE_PUBLISH_URL: ${{ secrets.UPDATE_PUBLISH_URL }}
-        run: |
-          if [ -z "$UPDATE_PUBLISH_TOKEN" ]; then
-            echo "UPDATE_PUBLISH_TOKEN not set; skipping update proxy cache push."
-            exit 0
-          fi
-          publish_url="${UPDATE_PUBLISH_URL:-https://veil-updates.faustyu.xyz/publish}"
-          gh api "repos/${GITHUB_REPOSITORY}/releases/latest" > latest-release.json
-          curl -fsS -X POST "$publish_url" \
-            -H "Authorization: Bearer ${UPDATE_PUBLISH_TOKEN}" \
-            -H "Content-Type: application/json" \
-            -H "Expect:" \
-            --data-binary @latest-release.json
+          files: dist/Northwake-x86_64.app.zip

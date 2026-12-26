@@ -28,7 +28,7 @@ final class GeoAssetManager {
                                 in: .userDomainMask,
                                 appropriateFor: nil,
                                 create: true)) ?? fm.temporaryDirectory
-        let dir = base.appendingPathComponent("XrayClient/geo", isDirectory: true)
+        let dir = base.appendingPathComponent("Northwake/geo", isDirectory: true)
         #endif
         SecureFile.ensureDirectory(dir)
         self.directory = dir

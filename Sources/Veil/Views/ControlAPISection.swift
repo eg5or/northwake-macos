@@ -1,9 +1,9 @@
 import SwiftUI
 import AppKit
 
-/// AI access to Veil: the No AI switch, and the MCP config an assistant needs.
+/// AI access to Northwake: the No AI switch, and the MCP config an assistant needs.
 ///
-/// There is no token and no port. An assistant runs `Veil mcp` from this very
+/// There is no token and no port. An assistant runs `Northwake mcp` from this very
 /// bundle, which talks to the app over a socket only this user can open; No AI
 /// removes the socket altogether.
 struct ControlAPISection: View {
@@ -21,7 +21,7 @@ struct ControlAPISection: View {
             Toggle(isOn: $store.settings.noAI) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(loc("No AI"))
-                    Text(loc("Block assistants from reading or changing Veil."))
+                    Text(loc("Block assistants from reading or changing Northwake."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -67,15 +67,15 @@ struct ControlAPISection: View {
     }
 
     /// The snippet for an MCP client, pointing at the binary that is running
-    /// now — `/Applications` or wherever the user keeps Veil.
+    /// now — `/Applications` or wherever the user keeps Northwake.
     private var mcpConfig: String {
-        let path = Bundle.main.executablePath ?? "/Applications/Veil.app/Contents/MacOS/Veil"
+        let path = Bundle.main.executablePath ?? "/Applications/Northwake.app/Contents/MacOS/Northwake"
         let escaped = path.replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         return """
         {
           "mcpServers": {
-            "veil": {
+            "northwake": {
               "command": "\(escaped)",
               "args": [
                 "mcp"

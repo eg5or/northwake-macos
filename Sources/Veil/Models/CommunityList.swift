@@ -47,7 +47,7 @@ struct CommunityList: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Everything Veil offers, in the order it is shown.
+/// Everything Northwake offers, in the order it is shown.
 enum CommunityListCatalog {
 
     /// Where the lists are published, and the branch they are read from.

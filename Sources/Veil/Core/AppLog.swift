@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-/// Formats Veil's own structured log lines and mirrors them to Unified Logging.
+/// Formats Northwake's own structured log lines and mirrors them to Unified Logging.
 ///
 /// Format: `YYYY-MM-DDTHH:MM:SS.mmmZ LEVEL [component] message key=value`
 /// - Timestamps use RFC 3339 UTC with milliseconds so app lines align directly
@@ -14,12 +14,12 @@ import os
 ///   `privacy: .public`, so `log show` shows real diagnostics instead of
 ///   `<private>` without leaking secrets.
 ///
-/// Note: Privileged helper logs live under subsystem `org.veil.app.helper`.
+/// Note: Privileged helper logs live under subsystem `io.github.eg5or.northwake.mac.helper`.
 /// Query both with:
-/// `log show --predicate 'subsystem IN {"com.veil.client", "org.veil.app.helper"}' --last 5m`
+/// `log show --predicate 'subsystem IN {"io.github.eg5or.northwake.mac", "io.github.eg5or.northwake.mac.helper"}' --last 5m`
 enum AppLog {
 
-    static let subsystem = "com.veil.client"
+    static let subsystem = "io.github.eg5or.northwake.mac"
 
     enum Level: String, Sendable {
         case debug = "DEBUG"

@@ -32,7 +32,7 @@ private struct Probe: View {
     private static var started = false
 
     var body: some View {
-        Text("Testing Veil window reuse")
+        Text("Testing Northwake window reuse")
             .padding(40)
             .onAppear {
                 guard !Self.started else { return }
@@ -42,7 +42,7 @@ private struct Probe: View {
     }
 
     private var mainWindows: [NSWindow] {
-        NSApp.windows.filter { $0.title == "Veil" && ($0.isVisible || $0.isMiniaturized) }
+        NSApp.windows.filter { $0.title == "Northwake" && ($0.isVisible || $0.isMiniaturized) }
     }
 
     private func checkWindowLifecycle() async {
@@ -58,8 +58,11 @@ private struct Probe: View {
             }
         }
 
+        // Wait for the Dock animation instead of assuming it takes 500 ms.
         first.miniaturize(nil)
-        await settle()
+        for _ in 0..<60 where !first.isMiniaturized {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
         guard first.isMiniaturized else { WindowSmokeTest.fail("The window did not minimize") }
         openWindow(id: WindowID.main)
         await settle()

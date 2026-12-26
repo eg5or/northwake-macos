@@ -8,8 +8,8 @@ REPO="${VEIL_CORE_REPO:-The-Veil-Foundation/veil-core}"
 ARCH="${TARGET_ARCH:-$(uname -m)}"
 
 case "${ARCH}" in
-  arm64|aarch64) ASSET="veil-core-darwin-arm64" ;;
-  x86_64|amd64)  ASSET="veil-core-darwin-x86_64" ;;
+  arm64|aarch64) ASSET="veil-core-darwin-arm64"; PIN=12293c042ef7b029d9bdb9072488f085264e6a913fec96258407965f3918ded6 ;;
+  x86_64|amd64)  ASSET="veil-core-darwin-x86_64"; PIN=3ad57d47c2c2250afa147b2ebd5df89767726790ce28c2b3e5324b7b9cee62f8 ;;
   *)
     echo "Unsupported architecture: ${ARCH}" >&2
     exit 1
@@ -32,7 +32,7 @@ if [ -z "${EXPECTED}" ]; then
 fi
 
 ACTUAL="$(shasum -a 256 "${TMP_DIR}/${ASSET}" | awk '{ print $1 }')"
-if [ "${ACTUAL}" != "${EXPECTED}" ]; then
+if [ "${ACTUAL}" != "${EXPECTED}" ] || [ "$ACTUAL" != "$PIN" ]; then
   echo "ERROR: SHA-256 mismatch for ${ASSET} (expected ${EXPECTED}, got ${ACTUAL})" >&2
   exit 1
 fi

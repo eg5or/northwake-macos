@@ -2,7 +2,7 @@ import Foundation
 import VeilHelperKit
 import os
 
-/// The privileged side of Veil. Runs as root under launchd and answers a fixed
+/// The privileged side of Northwake. Runs as root under launchd and answers a fixed
 /// set of typed requests — it never receives a command, a path or a script.
 ///
 /// Every method validates its input, does the work synchronously and replies
@@ -11,7 +11,7 @@ import os
 /// needed.
 final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
 
-    private let log = Logger(subsystem: "org.veil.app.helper", category: "tunnel")
+    private let log = Logger(subsystem: "io.github.eg5or.northwake.mac.helper", category: "tunnel")
     private let lock = NSLock()
 
     private var core: Process?

@@ -247,7 +247,7 @@ final class AutoUpdateIntervalTests: XCTestCase {
 }
 
 /// Panels that answer with a whole core config declare their balancers in it.
-/// Veil used to drop that and re-guess the grouping from node names, which is
+/// Northwake used to drop that and re-guess the grouping from node names, which is
 /// only ever a fallback for share links — those carry no grouping at all.
 final class SubscriptionGroupTests: XCTestCase {
 
@@ -301,7 +301,7 @@ final class SubscriptionGroupTests: XCTestCase {
 
     func testMembersThatAreNotNodesAreDropped() {
         // `direct` is a real sing-box outbound and a perfectly normal member of
-        // a selector, but it is not something Veil can connect to.
+        // a selector, but it is not something Northwake can connect to.
         let body = """
         {"outbounds": [
           \(node("a", "1.1.1.1")),
@@ -369,7 +369,7 @@ final class SubscriptionStoreCompatibilityTests: XCTestCase {
     }
 }
 
-/// Panels choose the response format by User-Agent, so the client Veil
+/// Panels choose the response format by User-Agent, so the client Northwake
 /// presents decides whether balancers and routing arrive at all.
 final class SubscriptionRequestProfileTests: XCTestCase {
 

@@ -12,7 +12,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key><string>WindowSmokeTest</string>
-    <key>CFBundleIdentifier</key><string>org.veil.window-test.${TEST_DIR##*.}</string>
+    <key>CFBundleIdentifier</key><string>io.github.eg5or.northwake.window-test.${TEST_DIR##*.}</string>
     <key>CFBundlePackageType</key><string>APPL</string>
 </dict>
 </plist>

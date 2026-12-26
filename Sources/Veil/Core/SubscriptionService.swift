@@ -5,7 +5,7 @@ import os
 @MainActor
 enum SubscriptionService {
 
-    private static let log = Logger(subsystem: "com.veil.client", category: "sub-refresh")
+    private static let log = Logger(subsystem: "io.github.eg5or.northwake.mac", category: "sub-refresh")
 
     /// Refresh a single subscription by URL and write results into the store.
     @discardableResult
@@ -49,10 +49,7 @@ enum SubscriptionService {
         } catch {
             // A failed refresh used to look exactly like "nothing changed".
             // The reason goes to the log; the URL never does.
-            log.error("""
-                subscription refresh failed host=\(Redaction.url(url), privacy: .public) \
-                error=\(error.localizedDescription, privacy: .public)
-                """)
+            log.error("subscription refresh failed (code \((error as NSError).code, privacy: .public))")
             return false
         }
     }

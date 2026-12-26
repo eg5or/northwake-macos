@@ -60,7 +60,7 @@ struct ControlAPIClient: Sendable, Equatable {
         var proxyFail: UInt64
     }
 
-    /// Never through the system proxy: while Veil is connected that proxy is
+    /// Never through the system proxy: while Northwake is connected that proxy is
     /// the core itself, and these requests are for the core's own loopback.
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral

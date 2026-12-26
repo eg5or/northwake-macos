@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Northwake">
+  <defs>
+    <linearGradient id="night" x2=".28" y2="1">
+      <stop stop-color="#10283e"/>
+      <stop offset=".45" stop-color="#0b1830"/>
+      <stop offset="1" stop-color="#060b1e"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#1b83a6" stop-opacity=".36"/>
+      <stop offset="1" stop-color="#1b83a6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sail" x1=".85" y1="0" x2=".25" y2="1">
+      <stop stop-color="#ceffef"/>
+      <stop offset=".31" stop-color="#66ffdc"/>
+      <stop offset=".75" stop-color="#25e5df"/>
+      <stop offset="1" stop-color="#16c2e9"/>
+    </linearGradient>
+    <linearGradient id="shade" x1=".18" y1=".9" x2=".75" y2=".47">
+      <stop stop-color="#475bf0"/>
+      <stop offset=".48" stop-color="#8295ff"/>
+      <stop offset="1" stop-color="#b0bdff"/>
+    </linearGradient>
+    <linearGradient id="wake" x1="0" y1="0" x2=".9" y2=".56">
+      <stop stop-color="#20dbeb"/>
+      <stop offset=".7" stop-color="#6482fc"/>
+      <stop offset="1" stop-color="#9f9fff"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#night)"/>
+  <ellipse cx="474" cy="451" rx="495" ry="485" fill="url(#glow)"/>
+  <path fill="url(#shade)" d="M628 150 Q637 151 641 163 L872 732 Q882 757 858 743 L505 544 Z"/>
+  <path fill="url(#sail)" d="M612 160 Q622 148 631 150 L462 540 L148 712 Q124 725 140 704 Z"/>
+  <path fill="url(#wake)" d="M159 826 Q142 830 155 818 C269 735 397 608 505 638 C627 672 679 781 865 808 Q880 811 866 817 C697 893 581 770 465 765 C367 761 281 817 159 826 Z"/>
+</svg>

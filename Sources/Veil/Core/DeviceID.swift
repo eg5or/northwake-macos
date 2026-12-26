@@ -1,10 +1,10 @@
 import Foundation
 
-/// The HWID Veil presents to subscription panels.
+/// The HWID Northwake presents to subscription panels.
 ///
 /// This used to be the Mac's `IOPlatformUUID`, which is the worst possible
 /// choice: it is stable across reinstalls, identical for every panel, and lets
-/// two unrelated providers recognise the same machine. Veil now mints a random
+/// two unrelated providers recognise the same machine. Northwake now mints a random
 /// identifier instead, keeps it in the Keychain, and lets the user rotate it or
 /// give a single subscription its own.
 ///
@@ -51,7 +51,7 @@ enum DeviceID {
         return minted
     }
 
-    /// The identifier format Veil presents: 16 uppercase hex characters, e.g.
+    /// The identifier format Northwake presents: 16 uppercase hex characters, e.g.
     /// `E0104A37B8464E6B`.
     ///
     /// A UUID carries 128 bits and reads like a database key in a panel's
@@ -82,7 +82,7 @@ enum DeviceID {
     /// What a pasted identifier becomes, or nil when there is nothing in it.
     ///
     /// Deliberately not folded through `shortened()`: a value typed in by hand
-    /// came from the provider, and rewriting it into Veil's own 16-hex form
+    /// came from the provider, and rewriting it into Northwake's own 16-hex form
     /// would present the panel something other than what it issued. Trimming is
     /// the one liberty taken — pasted text arrives with a newline on it, and a
     /// stray space in `X-Hwid` is a rejected request.
@@ -266,7 +266,7 @@ enum DeviceInfo {
     /// proxy and CDN on the path, so repeating the hardware model there just
     /// fingerprints the machine for anyone watching. The HWID was never in it.
     static var defaultUserAgent: String {
-        "Veil/\(AppVersion.current)"
+        "Northwake/\(AppVersion.current)"
     }
 
     /// The User-Agent to send, honouring a user override for panels with

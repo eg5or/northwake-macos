@@ -28,7 +28,7 @@ enum AddInputClassifier {
     /// Remnawave templates can embed the URL literally or encode it as a whole.
     /// Reading just the outer URL's path would strip signed queries and fragments.
     static func subscriptionFromDeepLink(_ raw: String) -> String? {
-        let prefix = "veil://add/"
+        let prefix = raw.lowercased().hasPrefix("northwake://add/") ? "northwake://add/" : "veil://add/"
         guard raw.prefix(prefix.count).lowercased() == prefix else { return nil }
         let payload = String(raw.dropFirst(prefix.count))
         // Never unescape a literal URL: %2F, %26, etc. may be part of a token.
@@ -53,7 +53,7 @@ enum AddInputClassifier {
     static func classify(_ raw: String, httpPreference: HTTPInputRole? = nil) -> AddInput {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .unrecognized }
-        if trimmed.prefix(7).lowercased() == "veil://" {
+        if ["northwake://", "veil://"].contains(where: { trimmed.lowercased().hasPrefix($0) }) {
             return subscriptionFromDeepLink(trimmed).map(AddInput.subscription) ?? .unrecognized
         }
 

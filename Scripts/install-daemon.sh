@@ -7,14 +7,14 @@
 #
 # Args:
 #   $1 = payload directory inside the app bundle (VeilHelper, veil-core, scripts)
-#   $2 = path to the Veil.app bundle, used to pin the client's code signature
+#   $2 = path to the Northwake.app bundle, used to pin the client's code signature
 set -euo pipefail
 
 PAYLOAD_DIR="${1:-}"
 APP_BUNDLE="${2:-}"
 
-LABEL="org.veil.app.helper"
-INSTALL_DIR="/Library/Application Support/Veil/helper"
+LABEL="io.github.eg5or.northwake.mac.helper"
+INSTALL_DIR="/Library/Application Support/Northwake/helper"
 PLIST="/Library/LaunchDaemons/${LABEL}.plist"
 REQUIREMENT_FILE="${INSTALL_DIR}/client.requirement"
 
@@ -65,8 +65,8 @@ fi
 # root-owned directory first, re-read the bundle's cdhash, and only then
 # install from the copy.
 /bin/mkdir -p "${INSTALL_DIR}"
-/usr/sbin/chown -R root:wheel "/Library/Application Support/Veil"
-/bin/chmod 0755 "/Library/Application Support/Veil" "${INSTALL_DIR}"
+/usr/sbin/chown -R root:wheel "/Library/Application Support/Northwake"
+/bin/chmod 0755 "/Library/Application Support/Northwake" "${INSTALL_DIR}"
 
 STAGING="${INSTALL_DIR}/.install-staging"
 /bin/rm -rf "${STAGING}"
@@ -141,21 +141,3 @@ PLISTEOF
 /bin/launchctl bootout "system/${LABEL}" 2>/dev/null || true
 /bin/launchctl bootstrap system "${PLIST}"
 log "loaded ${LABEL}"
-
-# --- 4. Remove older installs ---------------------------------------------
-# Before the app id became org.veil.app the helper ran under this label.
-LEGACY_LABEL="dev.local.veil.helper"
-/bin/launchctl bootout "system/${LEGACY_LABEL}" 2>/dev/null || true
-if [ -f "/Library/LaunchDaemons/${LEGACY_LABEL}.plist" ]; then
-  /bin/rm -f "/Library/LaunchDaemons/${LEGACY_LABEL}.plist"
-  log "removed the legacy ${LEGACY_LABEL} daemon"
-fi
-if [ -f /etc/sudoers.d/xrayclient ]; then
-  /bin/rm -f /etc/sudoers.d/xrayclient
-  log "removed the legacy NOPASSWD sudoers rule"
-fi
-/bin/rm -rf /usr/local/libexec/xrayclient
-/bin/rm -f /tmp/xrayclient-tun2socks.pid /tmp/xrayclient-tun.state \
-           /tmp/xrayclient-tun.pinned /tmp/xrayclient-ping.pinned /tmp/tun2socks.log
-
-log "Helper installed. TUN mode no longer needs a password."

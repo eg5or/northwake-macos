@@ -58,6 +58,10 @@ final class Loc {
         return strings[key] ?? key
     }
 
+    func northwake(_ english: String, _ russian: String) -> String {
+        resolved == "ru" ? russian : english
+    }
+
     private func refresh() {
         let code = Loc.resolve(language)
         resolved = code

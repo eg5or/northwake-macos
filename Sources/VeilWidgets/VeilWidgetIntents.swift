@@ -4,8 +4,8 @@ import VeilWidgetShared
 import WidgetKit
 
 struct ToggleVeilConnectionIntent: AppIntent {
-    static let title: LocalizedStringResource = "Toggle Veil VPN"
-    static let description = IntentDescription("Connect or disconnect Veil VPN.")
+    static let title: LocalizedStringResource = "Toggle Northwake VPN"
+    static let description = IntentDescription("Connect or disconnect Northwake VPN.")
 
     init() {}
 
@@ -30,8 +30,8 @@ struct ToggleVeilConnectionIntent: AppIntent {
 }
 
 struct SwitchVeilServerIntent: AppIntent {
-    static let title: LocalizedStringResource = "Switch Veil Server"
-    static let description = IntentDescription("Connect Veil VPN to a specific server.")
+    static let title: LocalizedStringResource = "Switch Northwake Server"
+    static let description = IntentDescription("Connect Northwake VPN to a specific server.")
 
     @Parameter(title: "Server ID")
     var serverID: String

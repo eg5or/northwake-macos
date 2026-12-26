@@ -1,5 +1,5 @@
 name: Question
-description: Ask for help with setup, subscriptions, routing or using Veil for macOS.
+description: Ask for help with setup, subscriptions, routing or using Northwake for macOS.
 title: "[Question]: "
 labels: ["question"]
 body:
@@ -18,7 +18,7 @@ body:
   - type: input
     id: app-version
     attributes:
-      label: Veil version
+      label: Northwake version
       placeholder: "e.g. 1.20.1"
     validations:
       required: true

@@ -5,7 +5,7 @@ import Foundation
 /// At debug level a core writes hundreds of lines a minute, so the pane is
 /// only useful with a severity floor and a search box. Both have to read two
 /// spellings: xray brackets the level (`[Warning]`), sing-box prints it as a
-/// bare word (`WARN`), and Veil's own lines carry no level at all.
+/// bare word (`WARN`), and Northwake's own lines carry no level at all.
 enum LogFilter {
 
     /// The lines of `text` that pass both filters, in the order they arrived.

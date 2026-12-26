@@ -211,7 +211,7 @@ enum SystemProxy {
         var secureWeb: ProxyState
     }
 
-    /// Every service Veil has replaced settings on, keyed by service name. A
+    /// Every service Northwake has replaced settings on, keyed by service name. A
     /// session that moved from Wi-Fi to Ethernet replaces two of them, and both
     /// have to be put back.
     struct SavedState: Codable, Equatable {
@@ -320,14 +320,14 @@ enum SystemProxy {
         return errors
     }
 
-    /// `~/Library/Application Support/XrayClient/system-proxy.json`, written
+    /// `~/Library/Application Support/Northwake/system-proxy.json`, written
     /// atomically and readable only by this account.
     private static var savedStateURL: URL {
         let fm = FileManager.default
         let base = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                 appropriateFor: nil, create: true))
             ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("XrayClient/system-proxy.json")
+        return base.appendingPathComponent("Northwake/system-proxy.json")
     }
 
     private static func loadSaved() -> SavedState? {

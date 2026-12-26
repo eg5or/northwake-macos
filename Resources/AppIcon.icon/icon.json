@@ -1,44 +1,22 @@
 {
-  "fill" : {
-    "solid" : "srgb:0.15686,0.16471,0.17255,1.00000"
+  "fill": {
+    "solid": "srgb:0.03,0.07,0.14,1.00000"
   },
-  "groups" : [
+  "groups": [
     {
-      "layers" : [
+      "layers": [
         {
-          "fill" : {
-            "solid" : "srgb:1.00000,1.00000,1.00000,1.00000"
-          },
-          "glass" : true,
-          "image-name" : "ShieldLeft.svg",
-          "name" : "Shield left"
-        },
-        {
-          "blend-mode" : "multiply",
-          "fill" : {
-            "solid" : "srgb:1.00000,1.00000,1.00000,1.00000"
-          },
-          "glass" : true,
-          "hidden" : false,
-          "image-name" : "ShieldRight.svg",
-          "name" : "Shield right"
+          "glass": false,
+          "image-name": "Northwake.png",
+          "name": "Northwake"
         }
-      ],
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
-      },
-      "specular" : true,
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.4
-      }
+      ]
     }
   ],
-  "supported-platforms" : {
-    "circles" : [
+  "supported-platforms": {
+    "circles": [
       "watchOS"
     ],
-    "squares" : "shared"
+    "squares": "shared"
   }
 }

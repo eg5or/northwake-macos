@@ -3,7 +3,7 @@ import Foundation
 /// Tracks which UTC calendar periods (day, ISO week, month) this installation
 /// has already been counted in by the update proxy, without any device ID.
 ///
-/// The proxy receives only period flags (`X-Veil-Ping: d,w,m`) and increments
+/// The proxy receives only period flags (`X-Northwake-Ping: d,w,m`) and increments
 /// anonymous aggregate counters (`dau`, `wau`, `mau`). Two requests from the
 /// same Mac carry no shared identifier and cannot be correlated server-side.
 struct UpdatePingTracker {
@@ -13,7 +13,7 @@ struct UpdatePingTracker {
         var month: String // "2026-12" (UTC)
     }
 
-    static let headerName = "X-Veil-Ping"
+    static let headerName = "X-Northwake-Ping"
 
     private enum Keys {
         static let day = "update.ping.day"
@@ -47,7 +47,7 @@ struct UpdatePingTracker {
         )
     }
 
-    /// Returns the `X-Veil-Ping` header value (e.g. `"d,w,m"`, `"d,w"`, `"d"`)
+    /// Returns the `X-Northwake-Ping` header value (e.g. `"d,w,m"`, `"d,w"`, `"d"`)
     /// for periods not yet counted, or `nil` when all three are already counted.
     func pendingHeader(for periods: Periods) -> String? {
         var flags: [String] = []

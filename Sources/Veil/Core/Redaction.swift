@@ -4,7 +4,7 @@ import Foundation
 /// in-app log view and the diagnostics export.
 ///
 /// Subscription URLs are bearer credentials — the path segment *is* the token
-/// for every panel Veil talks to — so a URL is never logged whole. The same
+/// for every panel Northwake talks to — so a URL is never logged whole. The same
 /// goes for the HWID, UUIDs, passwords and pre-shared keys that live inside a
 /// share link or a core config.
 enum Redaction {

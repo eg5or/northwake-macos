@@ -33,7 +33,7 @@ final class PayloadDiagnosticsTests: XCTestCase {
 
         XCTAssertEqual(payload.servers.count, 1)
         XCTAssertEqual(payload.skipped.map(\.label), ["ssh"],
-                       "direct is not a server and is no surprise; ssh is one Veil cannot run")
+                       "direct is not a server and is no surprise; ssh is one Northwake cannot run")
     }
 
     func testAFormatVeilDoesNotReadYetSaysSo() {

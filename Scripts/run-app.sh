@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Veil.app via Xcode and launches it.
+# Builds Northwake.app via Xcode and launches it.
 # Usage: Scripts/run-app.sh [debug|release]
 set -euo pipefail
 
@@ -25,7 +25,7 @@ case "$(echo "${RAW_CONFIG}" | tr '[:upper:]' '[:lower:]')" in
     ;;
 esac
 
-APP_NAME="Veil"
+APP_NAME="Northwake"
 APP_DIR="${ROOT}/${APP_NAME}.app"
 DERIVED="${ROOT}/.build/xcode"
 BUILT_APP="${DERIVED}/Build/Products/${CONFIG}/${APP_NAME}.app"
@@ -45,7 +45,7 @@ if pgrep -f "${APP_DIR}/Contents/MacOS/${APP_NAME}" >/dev/null 2>&1; then
   echo "Quitting the running ${APP_NAME}..."
   # Ask politely first: a plain SIGTERM skips applicationWillTerminate, which
   # is where the tunnel is torn down, and would leave routes behind.
-  osascript -e "tell application id \"org.veil.app\" to quit" >/dev/null 2>&1 || true
+  osascript -e "tell application id \"io.github.eg5or.northwake.mac\" to quit" >/dev/null 2>&1 || true
   for _ in $(seq 1 25); do
     pgrep -f "${APP_DIR}/Contents/MacOS/${APP_NAME}" >/dev/null 2>&1 || break
     sleep 0.2
@@ -62,7 +62,7 @@ ditto "${BUILT_APP}" "${APP_DIR}"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "${APP_DIR}" >/dev/null 2>&1 || true
 if [ -d "${APP_DIR}/Contents/PlugIns/VeilWidgets.appex" ]; then
   pluginkit -a "${APP_DIR}/Contents/PlugIns/VeilWidgets.appex" >/dev/null 2>&1 || true
-  pluginkit -e use -i org.veil.app.widgets >/dev/null 2>&1 || true
+  pluginkit -e use -i io.github.eg5or.northwake.mac.widgets >/dev/null 2>&1 || true
 fi
 
 echo "Launching ${APP_NAME}.app..."
