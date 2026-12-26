@@ -27,7 +27,7 @@ if [ "${ARCH}" = "x86_64" ]; then
 fi
 ZIP_PATH="${DIST_DIR}/${APP_NAME}${ZIP_SUFFIX}.app.zip"
 
-if ! lipo -verify_arch "${ARCH}" Sources/Veil/Resources/veil-core; then
+if ! lipo Sources/Veil/Resources/veil-core -verify_arch "${ARCH}"; then
   echo "Fetch the matching core with TARGET_ARCH=${ARCH} Scripts/fetch-veil-core.sh" >&2
   exit 1
 fi
