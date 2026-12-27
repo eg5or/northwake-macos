@@ -1,6 +1,22 @@
 import Foundation
 import os
 
+/// Only canonical origins may be shown or retained. The rest of a redirected
+/// link can grant access to the subscription, including its path and query.
+enum SubscriptionRedirectIssue: LocalizedError, Equatable, Sendable {
+    case approvalRequired(origin: String, destination: String)
+    case blocked
+    case tooMany
+
+    var errorDescription: String? {
+        switch self {
+        case .approvalRequired: "Review the new subscription destination before continuing."
+        case .blocked: "The subscription returned an unsafe redirect."
+        case .tooMany: "The subscription redirected too many times."
+        }
+    }
+}
+
 /// Fetches a subscription URL and decodes it into servers + panel metadata.
 enum SubscriptionFetcher {
 
@@ -11,12 +27,30 @@ enum SubscriptionFetcher {
     /// front of it sends `Cache-Control: max-age` — so "refresh" kept returning
     /// the node list from hours ago, with the hosts the provider had already
     /// moved. The body is also a secret and has no business on disk.
-    private static let session: URLSession = {
+    static func configuration() -> URLSessionConfiguration {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
+        config.urlCredentialStorage = nil
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.waitsForConnectivity = false
         config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        return URLSession(configuration: config)
-    }()
+        return config
+    }
+
+    // Always return the original 3xx. Never send Foundation's proposed
+    // request, which can inherit device headers and a custom user agent.
+    final class NoAutomaticRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest,
+                        completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    private static let session = URLSession(configuration: configuration(),
+                                            delegate: NoAutomaticRedirect(), delegateQueue: nil)
 
     /// Drops whatever earlier builds left in the shared cache: subscription
     /// bodies fetched through `URLSession.shared`.
@@ -73,6 +107,78 @@ enum SubscriptionFetcher {
         return url
     }
 
+    /// Match the exact scheme, ASCII host and effective port. Keep IP
+    /// literals bracketed. No URL path, userinfo, fragment or query survives.
+    static func origin(_ url: URL) -> String? {
+        guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let host = url.host?.lowercased(), !host.isEmpty,
+              host.utf8.count <= 255,
+              host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-._[]:".contains($0)) })
+        else { return nil }
+        let defaultPort = scheme == "https" ? 443 : 80
+        let port = url.port ?? defaultPort
+        guard (1...65535).contains(port) else { return nil }
+        let suffix = port == defaultPort ? "" : ":\(port)"
+        return "\(scheme)://\(host)\(suffix)"
+    }
+
+    static let maxRedirects = 5
+
+    typealias CurrentCheck = @MainActor @Sendable () -> Bool
+    typealias Transport = @Sendable (URLRequest) async throws -> (URL, URLResponse)
+
+    /// Follow a limited number of explicitly checked GETs. Same-origin hops
+    /// preserve the provider's request profile. Leaving the original origin
+    /// drops custom headers for the remainder of this chain, even on return.
+    static func download(_ initial: URLRequest, trustedRedirectOrigins: [String],
+                         isCurrent: @escaping CurrentCheck,
+                         transport: Transport) async throws -> (URL, HTTPURLResponse) {
+        guard let startURL = initial.url, let start = origin(startURL) else {
+            throw SubscriptionRedirectIssue.blocked
+        }
+        var request = initial
+        var leftOriginal = false
+        for hop in 0...maxRedirects {
+            try Task.checkCancellation()
+            guard await isCurrent() else { throw CancellationError() }
+            let (file, response) = try await transport(request)
+            var handingOffFile = false
+            defer { if !handingOffFile { try? FileManager.default.removeItem(at: file) } }
+            try Task.checkCancellation()
+            guard await isCurrent() else { throw CancellationError() }
+            guard let http = response as? HTTPURLResponse, let currentURL = request.url,
+                  let current = origin(currentURL), let responseURL = http.url,
+                  origin(responseURL) == current else { throw SubscriptionRedirectIssue.blocked }
+            guard [301, 302, 303, 307, 308].contains(http.statusCode) else {
+                handingOffFile = true
+                return (file, http)
+            }
+            guard hop < maxRedirects else { throw SubscriptionRedirectIssue.tooMany }
+            guard let value = http.value(forHTTPHeaderField: "Location"), !value.isEmpty,
+                  let next = URL(string: value, relativeTo: responseURL)?.absoluteURL,
+                  next.user == nil, next.password == nil, let target = origin(next),
+                  next.scheme?.lowercased() == "https" || current == target else {
+                throw SubscriptionRedirectIssue.blocked
+            }
+            if target != start {
+                guard trustedRedirectOrigins.contains(target) else {
+                    throw SubscriptionRedirectIssue.approvalRequired(origin: start, destination: target)
+                }
+                leftOriginal = true
+            }
+            if leftOriginal {
+                request = URLRequest(url: next, cachePolicy: initial.cachePolicy,
+                                     timeoutInterval: initial.timeoutInterval)
+                request.setValue("Northwake", forHTTPHeaderField: "User-Agent")
+                request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+                request.setValue("no-cache", forHTTPHeaderField: "Pragma")
+            } else {
+                request.url = next
+            }
+        }
+        throw SubscriptionRedirectIssue.tooMany
+    }
+
     /// - Parameters:
     ///   - hwid: identifier to present, or nil to send none.
     ///   - userAgent: override for panels with custom Response Rules. When nil,
@@ -81,20 +187,26 @@ enum SubscriptionFetcher {
     ///     User-Agent.
     static func fetch(_ urlString: String,
                       hwid: String? = nil,
-                      userAgent: String? = nil) async throws -> Result {
+                      userAgent: String? = nil,
+                      trustedRedirectOrigins: [String] = [],
+                      isCurrent: @escaping CurrentCheck = { true }) async throws -> Result {
+        func load(_ agent: String?) async throws -> Result {
+            try await fetchOnce(urlString, hwid: hwid, userAgent: agent,
+                                trustedRedirectOrigins: trustedRedirectOrigins, isCurrent: isCurrent)
+        }
         let explicit = userAgent?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let explicit, !explicit.isEmpty {
-            return try await fetchOnce(urlString, hwid: hwid, userAgent: explicit)
+            return try await load(explicit)
         }
         return try await fetchAutomatic(
             preferred: {
                 guard let preset = SubscriptionRequestProfile.xrayJSON.presetUserAgent else {
                     throw FetchError.undecodableBody
                 }
-                return try await fetchOnce(urlString, hwid: hwid, userAgent: preset)
+                return try await load(preset)
             },
             fallback: {
-                try await fetchOnce(urlString, hwid: hwid, userAgent: nil)
+                try await load(nil)
             }
         )
     }
@@ -109,17 +221,26 @@ enum SubscriptionFetcher {
                 return result
             }
             log.info("automatic probe did not return a full config (format=\(result.payload.format.rawValue, privacy: .public)); retrying with Northwake User-Agent")
+        } catch let issue as SubscriptionRedirectIssue {
+            throw issue
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw error
         } catch FetchError.maxDevicesReached {
             throw FetchError.maxDevicesReached
         } catch {
             log.info("automatic probe failed, retrying with the default User-Agent")
         }
+        try Task.checkCancellation()
         return try await fallback()
     }
 
     private static func fetchOnce(_ urlString: String,
                                   hwid: String? = nil,
-                                  userAgent: String? = nil) async throws -> Result {
+                                  userAgent: String? = nil,
+                                  trustedRedirectOrigins: [String],
+                                  isCurrent: @escaping CurrentCheck) async throws -> Result {
         // Only the schemes a panel actually serves. Without this check
         // `file://localhost/…` also reaches URLSession, and the body is read
         // before anything has decided it is a subscription.
@@ -146,22 +267,22 @@ enum SubscriptionFetcher {
             request.setValue(hwid, forHTTPHeaderField: "X-Hwid")
         }
 
-        let (fileURL, response) = try await session.download(for: request)
+        let (fileURL, http) = try await download(request, trustedRedirectOrigins: trustedRedirectOrigins,
+                                                 isCurrent: isCurrent) { request in
+            try await session.download(for: request)
+        }
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
-        var metadata = SubscriptionMetadata()
-        if let http = response as? HTTPURLResponse {
-            metadata = RemnawaveHeaders.parse(http.allHeaderFields)
-            if metadata.hwidStatus == .maxDevicesReached {
-                throw FetchError.maxDevicesReached
-            }
-            guard (200..<300).contains(http.statusCode) else {
-                throw FetchError.httpStatus(http.statusCode)
-            }
-            if let declared = http.value(forHTTPHeaderField: "Content-Length"),
-               let length = Int64(declared), length > maxBodyBytes {
-                throw FetchError.tooLarge(length)
-            }
+        let metadata = RemnawaveHeaders.parse(http.allHeaderFields)
+        if metadata.hwidStatus == .maxDevicesReached {
+            throw FetchError.maxDevicesReached
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw FetchError.httpStatus(http.statusCode)
+        }
+        if let declared = http.value(forHTTPHeaderField: "Content-Length"),
+           let length = Int64(declared), length > maxBodyBytes {
+            throw FetchError.tooLarge(length)
         }
 
         // The body went to a temporary file rather than into memory, so an

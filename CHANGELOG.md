@@ -1,7 +1,11 @@
 # Northwake changelog
 
-## Unreleased
+## [0.1.2] — 2026-12-27
 
+- Pause cross-origin subscription redirects for an explicit, revocable decision per source. Block HTTPS downgrades and limit redirect chains to five hops. Leave the last working server list intact.
+- Drop custom identity headers on approved changes of origin. Disable cookie and credential storage for subscription downloads.
+- Optionally wait for a ready Northwake TUN before background subscription updates. Protect manual updates from competing background refreshes.
+- Test menu bar startup with pending links and missing pins. Keep the main window visible when a link arrives during startup.
 - Apply the same redaction to copied logs and diagnostic reports. Remove the raw log copy shortcut. Mask endpoint fields, IP addresses, complete links and subscription parameters before replacing display names. Review copied text before sharing. Unstructured logs can still contain private information.
 
 ## [0.1.1] — 2026-12-27

@@ -273,6 +273,7 @@ extension ConnectionManager {
             }
             lastNetwork = nil
             networkRecoveryTask?.cancel()
+            networkRecoveryTask = nil
             stopWatchdog()
             return
         }
@@ -290,6 +291,7 @@ extension ConnectionManager {
         isSleeping = true
         lastNetwork = nil
         networkRecoveryTask?.cancel()
+        networkRecoveryTask = nil
         stopWatchdog()
     }
 
@@ -311,6 +313,11 @@ extension ConnectionManager {
         let attempt = connectionAttempt
         networkRecoveryTask = Task { [weak self] in
             do { try await Task.sleep(for: delay) } catch { return }
+            // Only the current task may clear its marker. A cancelled task
+            // can still resume after a newer path event has taken over.
+            defer {
+                if !Task.isCancelled { self?.networkRecoveryTask = nil }
+            }
             guard let self, self.connectionAttempt == attempt, self.isConnected else { return }
             let network = PhysicalInterface.snapshot()
             guard self.lastNetwork != network else { return }

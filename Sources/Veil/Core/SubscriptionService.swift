@@ -7,10 +7,19 @@ enum SubscriptionService {
 
     private static let log = Logger(subsystem: "io.github.eg5or.northwake.mac", category: "sub-refresh")
 
+    typealias Loader = @MainActor (String, String?, String?, [String]) async throws -> SubscriptionFetcher.Result
+
     /// Refresh a single subscription by URL and write results into the store.
     @discardableResult
-    static func refresh(_ source: Subscription, into store: ServerStore) async -> Bool {
-        guard !Task.isCancelled, let url = source.url,
+    static func refresh(_ source: Subscription, into store: ServerStore,
+                        fetch: Loader? = nil) async -> Bool {
+        await refresh(source, into: store, permitted: { true }, fetch: fetch)
+    }
+
+    private static func refresh(_ source: Subscription, into store: ServerStore,
+                                permitted: @escaping SubscriptionFetcher.CurrentCheck,
+                                fetch: Loader?) async -> Bool {
+        guard !Task.isCancelled, permitted(), let url = source.url,
               let sub = store.subscriptions.first(where: { $0.id == source.id }),
               let token = store.beginRefresh(id: sub.id, url: url) else { return false }
         defer { store.finishRefresh(token, id: sub.id) }
@@ -22,9 +31,18 @@ enum SubscriptionService {
         let userAgent = sub.requestUserAgent(global: store.settings.userAgentOverride)
 
         do {
-            let result = try await SubscriptionFetcher.fetch(url, hwid: hwid,
-                                                             userAgent: userAgent)
-            guard !Task.isCancelled, store.isCurrentRefresh(token, id: sub.id, url: url) else { return false }
+            let trusted = sub.trustedRedirectOrigins ?? []
+            let result: SubscriptionFetcher.Result
+            if let fetch {
+                result = try await fetch(url, hwid, userAgent, trusted)
+            } else {
+                result = try await SubscriptionFetcher.fetch(
+                    url, hwid: hwid, userAgent: userAgent, trustedRedirectOrigins: trusted
+                ) { [weak store] in
+                    permitted() && store?.isCurrentRefresh(token, id: sub.id, url: url) == true
+                }
+            }
+            guard !Task.isCancelled, permitted(), store.isCurrentRefresh(token, id: sub.id, url: url) else { return false }
             if result.metadata.hwidStatus == .notSupported {
                 store.mutateSubscription(id: sub.id) { $0.sendHWID = false }
             }
@@ -42,8 +60,14 @@ enum SubscriptionService {
                                                  format: result.payload.format,
                                                  skipped: result.payload.skipped,
                                                  updating: sub.id) != nil
+        } catch let issue as SubscriptionRedirectIssue {
+            guard !Task.isCancelled, permitted() else { return false }
+            store.recordRedirectIssue(issue, token: token, id: sub.id, url: url)
+            return false
+        } catch is CancellationError {
+            return false
         } catch SubscriptionFetcher.FetchError.maxDevicesReached {
-            guard !Task.isCancelled, store.isCurrentRefresh(token, id: sub.id, url: url) else { return false }
+            guard !Task.isCancelled, permitted(), store.isCurrentRefresh(token, id: sub.id, url: url) else { return false }
             store.mutateSubscription(id: sub.id) { $0.hwidStatus = .maxDevicesReached }
             return false
         } catch {
@@ -54,16 +78,32 @@ enum SubscriptionService {
         }
     }
 
-    /// Refresh all subscriptions that have auto-update enabled and are stale.
-    /// The panel's own `profile-update-interval` wins over the app setting.
-    static func refreshDue(_ store: ServerStore) async {
-        guard store.settings.autoUpdateSubscriptions else { return }
-        let fallback = store.settings.autoUpdateIntervalHours
-        let now = Date()
-        for sub in store.subscriptions where sub.autoUpdate && !sub.isManual {
-            let interval = sub.refreshInterval(defaultHours: fallback)
-            let due = sub.lastUpdated.map { now.timeIntervalSince($0) >= interval } ?? true
-            if due { await refresh(sub, into: store) }
+    /// This gates when we start requests. Split routing still decides the
+    /// actual path, and a request already sent cannot be recalled.
+    static func canAutoUpdate(_ store: ServerStore, connection: ConnectionManager) -> Bool {
+        guard store.settings.autoUpdateSubscriptions else { return false }
+        guard store.settings.autoUpdateOnlyWhileTUN else { return true }
+        return store.settings.mode == .tun && connection.observedInitialPath && connection.canCheckTunnel
+            && connection.networkRecoveryTask == nil && connection.degradedReason == nil
+            && (connection.wakeCheckStatus == .idle || connection.wakeCheckStatus == .online)
+    }
+
+    /// Read each source again after every suspension. Its settings, last
+    /// successful refresh or redirect approval may have changed in the meantime.
+    static func refreshDue(_ store: ServerStore, connection: ConnectionManager,
+                           fetch: Loader? = nil) async {
+        guard canAutoUpdate(store, connection: connection) else { return }
+        for id in store.subscriptions.map(\.id) {
+            guard !Task.isCancelled, canAutoUpdate(store, connection: connection) else { return }
+            guard let sub = store.subscriptions.first(where: { $0.id == id }),
+                  sub.autoUpdate, !sub.isManual, sub.url != nil else { continue }
+            let interval = sub.refreshInterval(defaultHours: store.settings.autoUpdateIntervalHours)
+            guard sub.lastUpdated.map({ Date().timeIntervalSince($0) >= interval }) ?? true,
+                  store.reserveAutomaticRefresh(id: id) else { continue }
+            _ = await refresh(sub, into: store, permitted: {
+                canAutoUpdate(store, connection: connection)
+                    && store.subscriptions.first(where: { $0.id == id })?.autoUpdate == true
+            }, fetch: fetch)
         }
     }
 

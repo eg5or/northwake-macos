@@ -2,22 +2,33 @@
 <h1 align="center">Northwake for Mac</h1>
 <p align="center"><a href="README.ru.md">Русский</a> · <a href="https://github.com/eg5or/northwake-macos/releases">Mac builds</a> · <a href="https://github.com/eg5or/northwake-ios">iPhone and iPad</a> · <a href="https://github.com/eg5or/northwake-android">Android and TV</a></p>
 
-**0.1.1 developer preview** · macOS 14+ · SwiftUI · Rust · [AGPL-3.0](LICENSE)
+**0.1.2 developer preview** · macOS 14+ · SwiftUI · Rust · [AGPL-3.0](LICENSE)
 
 Northwake is a native VPN client for people who move between networks and leave a Mac asleep overnight. Bring your own provider. Import a whole subscription, choose an exit and decide whether the app should verify internet access after sleep. The repository and downloads contain no VPN service or provider credentials.
 
 ## Get started
 
-1. Choose the [preview](https://github.com/eg5or/northwake-macos/releases/tag/v0.1.1) matching your Mac. Builds are ad hoc signed, without Apple notarization. If macOS blocks a downloaded build, build from the published source in Xcode.
+1. Choose the [preview](https://github.com/eg5or/northwake-macos/releases/tag/v0.1.2) matching your Mac. Builds are ad hoc signed, without Apple notarization. If macOS blocks a downloaded build, build from the published source in Xcode.
 2. Open Northwake. Use **Add** to paste your provider's subscription URL. Never share a subscription URL in an issue. Select a server. Profiles can include VLESS, WebSocket, Reality and XHTTP, subject to engine and provider support.
 3. Disconnect other full-tunnel clients before connecting. **TUN** uses a privileged helper for system-wide routing and needs administrator approval. **System Proxy** applies to applications that respect macOS proxy settings. Do not rely on either mode as a kill switch.
 4. Under **Settings → Northwake**, choose whether to pin the selected server, start in the menu bar, pause live traffic counters or verify network access after wake. Enable login separately in General. With an unavailable pinned ID, the app leaves auto-connect paused.
 
 Northwake stores its profiles separately from Veil. It does not import your credentials automatically. It uses its own Keychain service, widget, URI scheme, helper and local control socket. Default local ports are 11808 (SOCKS) and 11809 (HTTP). It accepts pasted Veil subscription links and registers only the Northwake URL scheme.
 
+## When a provider redirects an update
+
+Use a direct HTTPS subscription URL whenever possible. A subscription link may be a bearer credential. Northwake still accepts an explicitly supplied HTTP URL, which sends the first request without TLS.
+
+- A redirect to a new HTTPS host or port pauses the import or update. Check the destination with your provider. Approve only a destination you trust to receive the subscription key in the URL. Northwake starts with no saved approvals on upgrade.
+- Each approval applies to one subscription and one exact HTTPS origin, including its port. It persists across updates until revoked. Northwake drops the device headers, HWID, cookies, authorization and custom User-Agent when leaving the original origin. A panel that depends on those headers may require a direct link.
+- The previous list stays available while a redirect is paused. Click the warning on the subscription or open **Sources** to review and retry. Revoke saved destinations in the same view. An HTTPS-to-HTTP downgrade, an invalid destination or more than five redirects stops the request.
+- In **Settings → Subscriptions**, enable **Wait for Northwake TUN before automatic updates** to defer background subscription requests until the local tunnel and network are ready. The option defaults to off. Manual refreshes still work. Split routing applies and the option cannot recall requests already sent or guarantee the actual egress path.
+
+The Copy buttons for logs and diagnostics mask common addresses, links and credential fields. Review the result before you share it. A provider can put private data in unexpected formats.
+
 ## A quieter window
 
-[Open-window measurements](PERFORMANCE.md) on an M3 Pro averaged 31.06% of one core before and 1.46% after the changes, using simulated traffic. Live speed labels still refresh. To test latency automatically, enable **Test servers when the list opens** under **Settings → Northwake**. You can also run a test manually.
+[Open-window measurements](PERFORMANCE.md) for 0.1.0 and 0.1.1 on an M3 Pro averaged 31.06% of one core before and 1.46% after the changes, using simulated traffic. Live speed labels still refresh. To test latency automatically, enable **Test servers when the list opens** under **Settings → Northwake**. You can also run a test manually.
 
 At login Northwake waits up to two minutes for a network path. A manual connection, disconnect or change of target cancels the pending attempt. If the startup server is missing, choose a new one in settings.
 
@@ -40,7 +51,7 @@ Scripts/test-main-window.sh
 Scripts/package-app.sh
 ```
 
-For Intel cross-compilation on Apple Silicon use `TARGET_ARCH=x86_64 Scripts/fetch-veil-core.sh` followed by `Scripts/package-app.sh 0.1.1 x86_64`. Fetch your native core again before running local tests. The helper is pinned to the ad hoc build and may require reinstallation after updates.
+For Intel cross-compilation on Apple Silicon use `TARGET_ARCH=x86_64 Scripts/fetch-veil-core.sh` followed by `Scripts/package-app.sh 0.1.2 x86_64`. Fetch your native core again before running local tests. The helper is pinned to the ad hoc build and may require reinstallation after updates.
 
 Tests cover subscription parsing, mocked wake events and network loss, cancellation, local engine configuration, selector switching and privacy regressions. Real sleep, carrier behavior, provider compatibility and energy use require testing on the target hardware. This preview has no independent security audit.
 

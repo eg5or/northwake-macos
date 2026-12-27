@@ -56,6 +56,14 @@ struct VeilApp: App {
             let degraded = connection.degradedReason != nil || connection.proxyRestoreError != nil
             menuBar.setConnected(connected, degraded: degraded)
         }
+        .onChange(of: store.settings.autoUpdateOnlyWhileTUN
+                  && SubscriptionService.canAutoUpdate(store, connection: connection)) { _, ready in
+            guard ready, appDelegate.instanceLock.isPrimary else { return }
+            Task {
+                guard store.settings.autoUpdateOnlyWhileTUN else { return }
+                await SubscriptionService.refreshDue(store, connection: connection)
+            }
+        }
         .onChange(of: connection.degradedReason) { _, _ in
             let degraded = connection.degradedReason != nil || connection.proxyRestoreError != nil
             menuBar.setConnected(connection.isConnected, degraded: degraded)
@@ -161,10 +169,18 @@ struct VeilApp: App {
         if isPrimary {
             // Capture the user's intent before cleanup yields to manual actions.
             let startup = NorthwakeStartup.capture(store, connection)
-            let available = store.server(withID: startup.enabled ? startup.targetID : startup.selection) != nil
-            let hidden = UserDefaults.standard.bool(forKey: "northwake.startHidden")
-                && store.settings.showMenuBarIcon && available && deepLink.pendingSubscription == nil
-            if hidden { DispatchQueue.main.async { NSApp.hide(nil) } }
+            let (available, hidden) = startup.presentation(
+                startHidden: UserDefaults.standard.bool(forKey: "northwake.startHidden"),
+                showMenuBarIcon: store.settings.showMenuBarIcon,
+                hasPendingDeepLink: deepLink.pendingSubscription != nil
+            ) { store.server(withID: $0) != nil }
+            if hidden {
+                DispatchQueue.main.async { [deepLink] in
+                    // A URL may arrive after the initial decision, before this turn.
+                    guard deepLink.pendingSubscription == nil else { return }
+                    NSApp.hide(nil)
+                }
+            }
             Task {
                 let restoreErrors = await ConnectionManager.onTransport {
                     // Put back proxy settings a crash left pointing at a dead port
@@ -189,7 +205,9 @@ struct VeilApp: App {
                                 "another Northwake instance is running — skipping crash cleanup and auto-connect")
         }
         SubscriptionFetcher.purgeLegacyCache()
-        Task { await SubscriptionService.refreshDue(store) }
+        if isPrimary {
+            Task { await SubscriptionService.refreshDue(store, connection: connection) }
+        }
         // Warm the process catalog so the control API's /v1/apps has data
         // before the picker is ever opened.
         Task { await ProcessCatalog.shared.reload() }
@@ -283,11 +301,15 @@ struct VeilApp: App {
         scheduler.tolerance = 15 * 60
         scheduler.qualityOfService = .utility
         let store = store
+        let connection = connection
+        let instanceLock = appDelegate.instanceLock
         let updater = updater
         scheduler.schedule { completion in
             let done = SchedulerCompletion(completion)
             Task { @MainActor in
-                await SubscriptionService.refreshDue(store)
+                if instanceLock.isPrimary {
+                    await SubscriptionService.refreshDue(store, connection: connection)
+                }
                 await CommunityListManager.shared.refreshDue(store.settings)
                 updater.checkInBackgroundIfDue()
                 done.finish()
@@ -884,6 +906,16 @@ struct NorthwakeStartup: Equatable {
     }
 
     var targetID: UUID? { Self.target(enabled: enabled, selection: selection, pin: pin) }
+
+    /// A normal launch needs the selected server. Auto-connect needs its exact
+    /// target, even when a different server is still selected and available.
+    func presentation(startHidden: Bool, showMenuBarIcon: Bool, hasPendingDeepLink: Bool,
+                      serverExists: (UUID) -> Bool) -> (available: Bool, hidden: Bool) {
+        let id = enabled ? targetID : selection
+        let available = id.map(serverExists) ?? false
+        let hidden = startHidden && showMenuBarIcon && available && !hasPendingDeepLink
+        return (available, hidden)
+    }
 
     enum Action: Equatable {
         case cancel, wait, timeout, missing, connect(UUID)

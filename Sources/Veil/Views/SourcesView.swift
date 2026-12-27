@@ -21,6 +21,10 @@ struct SourcesView: View {
     /// Custom User-Agents being typed, by subscription, until Return.
     @State private var agentDraft: [UUID: String] = [:]
 
+    init(initialSourceID: UUID? = nil) {
+        _selectedSourceID = State(initialValue: initialSourceID)
+    }
+
     private var sources: [Subscription] { store.orderedSubscriptions }
 
     private var selectedSource: Subscription? {
@@ -81,6 +85,7 @@ struct SourcesView: View {
                     SourceSidebarRow(
                         source: source,
                         isSelected: selectedSource?.id == source.id,
+                        hasRedirectIssue: store.redirectIssues[source.id] != nil,
                         countText: countText,
                         onSelect: { selectedSourceID = source.id }
                     )
@@ -126,6 +131,9 @@ struct SourcesView: View {
                         HStack(spacing: 5) {
                             Image(systemName: source.isManual ? "tray" : "square.stack.3d.up")
                                 .font(.system(size: 11))
+                            if store.redirectIssues[source.id] != nil {
+                                redirectBadge
+                            }
                             Text(source.name)
                                 .font(.caption.weight(isSelected ? .semibold : .regular))
                                 .lineLimit(1)
@@ -230,6 +238,10 @@ struct SourcesView: View {
                 }
             }
 
+            if !source.isManual {
+                redirectControls(source)
+            }
+
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 5) {
                 if !source.isManual {
                     if store.fileBackedURLs.contains(source.id) {
@@ -320,6 +332,49 @@ struct SourcesView: View {
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
                 .allowsHitTesting(false)
         )
+    }
+
+    @ViewBuilder
+    private func redirectControls(_ source: Subscription) -> some View {
+        let id = source.id
+        if let issue = store.redirectIssues[id] {
+            SubscriptionRedirectNotice(issue: issue) {
+                guard store.approveRedirect(issue, for: id) else { return }
+                refetch(id)
+            }
+            .disabled(refreshingID == id)
+        }
+        if let saved = source.trustedRedirectOrigins, !saved.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(loc.northwake("Allowed redirects for this subscription",
+                                   "Разрешённые перенаправления этой подписки"))
+                    .font(.callout.weight(.medium))
+                ForEach(saved, id: \.self) { origin in
+                    if SubscriptionRedirectNotice.isOrigin(origin), origin.hasPrefix("https://") {
+                        Text(verbatim: origin)
+                            .font(.caption.monospaced())
+                            .environment(\.layoutDirection, .leftToRight)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text(loc.northwake("Invalid destination", "Некорректный адрес"))
+                            .font(.caption)
+                    }
+                }
+                Button(loc.northwake("Revoke all for this subscription",
+                                     "Отозвать все разрешения этой подписки")) {
+                    store.revokeRedirects(for: id)
+                }
+                .controlSize(.small)
+                .glassButton()
+            }
+        }
+    }
+
+    private var redirectBadge: some View {
+        Image(systemName: "exclamationmark.triangle.fill")
+            .foregroundStyle(.orange)
+            .accessibilityLabel(loc.northwake("Redirect blocked", "Перенаправление остановлено"))
     }
 
     /// Which client Northwake presents itself as to this panel. Changing it
@@ -469,9 +524,64 @@ struct SourcesView: View {
     }
 }
 
+/// The add sheet and existing sources show the same disclosure before the
+/// user grants consent. No destination is rendered from a raw request URL.
+struct SubscriptionRedirectNotice: View {
+    @Environment(Loc.self) private var loc
+    let issue: SubscriptionRedirectIssue
+    let approve: () -> Void
+
+    static func isOrigin(_ value: String) -> Bool {
+        guard let url = URL(string: value, encodingInvalidCharacters: false),
+              let canonical = SubscriptionFetcher.origin(url) else { return false }
+        return canonical.utf8.elementsEqual(value.utf8)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label(loc.northwake("Subscription redirect paused", "Перенаправление подписки остановлено"),
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.callout.weight(.medium))
+                .foregroundStyle(.orange)
+            switch issue {
+            case .approvalRequired(let origin, let destination)
+                where Self.isOrigin(origin) && Self.isOrigin(destination) && destination.hasPrefix("https://"):
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: origin)
+                    Text(verbatim: "→ \(destination)").fontWeight(.semibold)
+                }
+                .font(.caption.monospaced())
+                .environment(\.layoutDirection, .leftToRight)
+                .textSelection(.enabled)
+                Text(loc.northwake(
+                    "This destination may receive your subscription key and device details now and on future updates. Northwake does not forward the HWID or your custom User-Agent to another origin.",
+                    "При загрузке и следующих обновлениях новый адрес может получить ключ подписки и сведения об устройстве. Northwake не пересылает на другой адрес HWID и ваш пользовательский User-Agent."
+                ))
+                Button(loc.northwake("Allow for this subscription and retry",
+                                     "Разрешить для этой подписки и повторить"), action: approve)
+                    .controlSize(.small)
+                    .glassButton()
+            case .tooMany:
+                Text(loc.northwake("Too many redirects. Check the subscription with your provider.",
+                                   "Слишком много перенаправлений. Уточните адрес подписки у провайдера."))
+            case .blocked, .approvalRequired:
+                Text(loc.northwake("This redirect is unsafe. Ask your provider for a direct HTTPS link.",
+                                   "Небезопасное перенаправление. Запросите у провайдера прямую ссылку HTTPS."))
+            }
+        }
+        .font(.caption)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
 private struct SourceSidebarRow: View {
+    @Environment(Loc.self) private var loc
     let source: Subscription
     let isSelected: Bool
+    let hasRedirectIssue: Bool
     let countText: String
     let onSelect: () -> Void
 
@@ -493,6 +603,11 @@ private struct SourceSidebarRow: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
+            if hasRedirectIssue {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .accessibilityLabel(loc.northwake("Redirect blocked", "Перенаправление остановлено"))
+            }
             if source.pinned == true {
                 Image(systemName: "pin.fill")
                     .font(.system(size: 9.5))

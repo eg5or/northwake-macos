@@ -210,6 +210,53 @@ final class NorthwakeStartupTests: XCTestCase {
                          pin: pin ?? self.pin.uuidString, mode: mode, attempt: attempt ?? self.attempt)
     }
 
+    private func presentation(_ startup: NorthwakeStartup, servers: Set<UUID>,
+                              startHidden: Bool = true, showIcon: Bool = true,
+                              pendingLink: Bool = false) -> (available: Bool, hidden: Bool) {
+        startup.presentation(startHidden: startHidden, showMenuBarIcon: showIcon,
+                             hasPendingDeepLink: pendingLink, serverExists: servers.contains)
+    }
+
+    func testMenuBarLaunchRequiresOptInAndVisibleIconAndDefersToLinks() {
+        for start in [request(enabled: false), request()] {
+            let servers: Set<UUID> = [selection, pin]
+            XCTAssertTrue(presentation(start, servers: servers).hidden)
+            XCTAssertFalse(presentation(start, servers: servers, startHidden: false).hidden)
+            XCTAssertFalse(presentation(start, servers: servers, showIcon: false).hidden)
+            let link = presentation(start, servers: servers, pendingLink: true)
+            XCTAssertFalse(link.hidden)
+            XCTAssertTrue(link.available, "Showing a link must not mark the startup target unavailable")
+        }
+    }
+
+    func testOrdinaryLaunchNeedsSelectionAndIgnoresPin() {
+        let start = request(enabled: false)
+        XCTAssertTrue(presentation(start, servers: [selection]).hidden)
+        XCTAssertFalse(presentation(start, servers: [pin]).hidden)
+        XCTAssertFalse(presentation(start, servers: []).hidden)
+    }
+
+    func testAutoConnectUsesOnlyItsTargetForMenuBarLaunch() {
+        XCTAssertTrue(presentation(request(), servers: [pin]).hidden)
+        XCTAssertTrue(presentation(request(pin: ""), servers: [selection]).hidden)
+        XCTAssertFalse(presentation(request(pin: ""), servers: [pin]).hidden)
+        for start in [request(), request(pin: "malformed")] {
+            let result = presentation(start, servers: [selection])
+            XCTAssertFalse(result.hidden)
+            XCTAssertFalse(result.available)
+            XCTAssertEqual(start.action(current: start, state: .disconnected, available: result.available,
+                                        pathObserved: true, reachable: true, expired: false), .missing)
+        }
+    }
+
+    func testOnlyAnEnabledPinCanStartHiddenWithoutSelection() {
+        for enabled in [false, true] {
+            let start = NorthwakeStartup(enabled: enabled, selection: nil, pin: pin.uuidString,
+                                         mode: .tun, attempt: attempt)
+            XCTAssertEqual(presentation(start, servers: [pin]).hidden, enabled)
+        }
+    }
+
     func testWaitsForFirstRealPathAndUsesOnlyThePinnedServer() {
         let start = request()
         // Before the first NWPath callback the manager's optimistic default is true.

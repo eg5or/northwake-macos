@@ -19,10 +19,39 @@ struct AddServerSheet: View {
     @State private var pendingID = DeviceID.shortened(UUID().uuidString)
     @State private var importTask: Task<Void, Never>?
     @State private var errorMessage: String?
+    @State private var redirectReview: RedirectReview?
     @State private var showScanner = false
     @State private var requestAs: SubscriptionRequestProfile = .automatic
     @State private var httpRoleOverride: HTTPInputRole?
     @FocusState private var editorFocused: Bool
+
+    /// Permissions granted in this sheet belong to the exact input and
+    /// subscription the user reviewed. Never carry them to an edited link.
+    private struct ImportSnapshot: Equatable, Sendable {
+        let input: String
+        let url: String
+        let sourceID: UUID?
+        let saved: [String]
+
+        @MainActor
+        func matches(_ text: String, in store: ServerStore) -> Bool {
+            guard text.utf8.elementsEqual(input.utf8) else { return false }
+            let source = store.subscriptions.first { $0.url == url }
+            guard source?.id == sourceID, (source?.trustedRedirectOrigins ?? []) == saved else { return false }
+            return source == nil || source?.url?.utf8.elementsEqual(url.utf8) == true
+        }
+    }
+
+    private struct RedirectReview: Equatable {
+        let snapshot: ImportSnapshot
+        let issue: SubscriptionRedirectIssue
+        let approved: [String]
+
+        var height: CGFloat {
+            if case .approvalRequired = issue { return 196 }
+            return 98
+        }
+    }
 
     init(subscriptionURL: String? = nil) {
         _text = State(initialValue: subscriptionURL ?? "")
@@ -45,6 +74,7 @@ struct AddServerSheet: View {
                 return .subscription
             },
             set: {
+                redirectReview = nil
                 httpRoleOverride = $0
                 errorMessage = nil
             }
@@ -70,6 +100,7 @@ struct AddServerSheet: View {
                         showScanner = true
                     }
                 }
+                .disabled(isLoading)
             }
 
             ZStack(alignment: .topLeading) {
@@ -78,9 +109,11 @@ struct AddServerSheet: View {
                     .scrollContentBackground(.hidden)
                     .focused($editorFocused)
                     .padding(8)
-                    .frame(minHeight: 124, maxHeight: 180)
+                    .frame(minHeight: redirectReview == nil ? 124 : 82, maxHeight: redirectReview == nil ? 180 : 90)
                     .onChange(of: text) { _, _ in
-                        if !isLoading { pendingID = DeviceID.shortened(UUID().uuidString) }
+                        importTask?.cancel()
+                        redirectReview = nil
+                        pendingID = DeviceID.shortened(UUID().uuidString)
                         httpRoleOverride = nil
                         errorMessage = nil
                     }
@@ -116,6 +149,7 @@ struct AddServerSheet: View {
                 .labelsHidden()
                 .pickerStyle(.segmented)
                 .fixedSize()
+                .disabled(isLoading)
             }
 
             if case .subscription(let url) = input {
@@ -161,6 +195,16 @@ struct AddServerSheet: View {
                 .disabled(isLoading)
             }
 
+            if let review = redirectReview {
+                ScrollView {
+                    SubscriptionRedirectNotice(issue: review.issue) {
+                        startImport(approving: review)
+                    }
+                    .disabled(isLoading)
+                }
+                .frame(height: review.height)
+            }
+
             if let errorMessage {
                 Text(errorMessage)
                     .font(.caption)
@@ -179,17 +223,20 @@ struct AddServerSheet: View {
                 Button(loc("Cancel")) { importTask?.cancel(); dismiss() }
                     .buttonBorderShape(.capsule)
                     .glassButton()
-                Button(loc("Add")) { importTask = Task { await commit() } }
+                Button(loc("Add")) { startImport() }
                     .buttonBorderShape(.capsule)
                     .glassProminentButton()
                     .keyboardShortcut(.defaultAction)
-                    .disabled(input == .unrecognized || isLoading)
+                    .disabled(input == .unrecognized || isLoading || redirectReview != nil)
             }
         }
         .padding(18)
         .frame(width: 460)
         .onAppear { editorFocused = true; sendID = store.settings.sendHwid }
-        .onDisappear { importTask?.cancel() }
+        .onDisappear {
+            importTask?.cancel()
+            redirectReview = nil
+        }
         .sheet(isPresented: $showScanner) {
             ScannerSheet { scanned in
                 append(scanned)
@@ -232,7 +279,8 @@ struct AddServerSheet: View {
                 .font(.caption).foregroundStyle(.green)
                 .lineLimit(1)
         case .subscription(let url):
-            Label("\(loc("Subscription")) · \(URL(string: url)?.host ?? url)",
+            let origin = URL(string: url).flatMap(SubscriptionFetcher.origin)
+            Label("\(loc("Subscription")) · \(origin ?? "—")",
                   systemImage: "arrow.down.circle")
                 .font(.caption).foregroundStyle(.green)
                 .lineLimit(1)
@@ -264,18 +312,60 @@ struct AddServerSheet: View {
         append(payload)
     }
 
-    private func commit() async {
+    private func startImport(approving review: RedirectReview? = nil) {
+        guard !isLoading, redirectReview == review else { return }
         errorMessage = nil
+        isLoading = true
+        importTask = Task { @MainActor in
+            defer {
+                isLoading = false
+                importTask = nil
+            }
+            guard !Task.isCancelled else { return }
+            await commit(approving: review)
+        }
+    }
+
+    private func commit(approving review: RedirectReview?) async {
+        redirectReview = nil
+        if let review {
+            guard review.snapshot.matches(text, in: store),
+                  case .subscription(let url) = input,
+                  url.utf8.elementsEqual(review.snapshot.url.utf8) else {
+                errorMessage = loc("The subscription changed. Try again.")
+                return
+            }
+        }
         switch input {
         case .servers(let servers, let groups):
             store.addManualServers(servers, groups: groups)
             dismiss()
 
         case .subscription(let url):
-            isLoading = true
-            defer { isLoading = false }
+            let existing = store.subscriptions.first { $0.url == url }
+            let snapshot = ImportSnapshot(input: text, url: url, sourceID: existing?.id,
+                                          saved: existing?.trustedRedirectOrigins ?? [])
+            let isCurrent: @MainActor @Sendable () -> Bool = { [weak store, editor = $text] in
+                guard !Task.isCancelled, let store else { return false }
+                return snapshot.matches(editor.wrappedValue, in: store)
+            }
+            guard isCurrent() else {
+                errorMessage = loc("The subscription changed. Try again.")
+                return
+            }
+            var approved = review?.approved ?? []
+            if let review {
+                guard case .approvalRequired(let origin, let destination) = review.issue,
+                      URL(string: url).flatMap(SubscriptionFetcher.origin) == origin,
+                      destination.hasPrefix("https://"), SubscriptionRedirectNotice.isOrigin(destination),
+                      destination != origin, !snapshot.saved.contains(destination), !approved.contains(destination) else {
+                    errorMessage = loc("The subscription changed. Try again.")
+                    return
+                }
+                approved.append(destination)
+            }
+            let allowed = snapshot.saved + approved
             do {
-                let existing = store.subscriptions.first { $0.url == url }
                 let sendsID = existing?.sendsDeviceID(global: store.settings.sendHwid) ?? sendID
                 let unique = existing == nil && sendsID && separateID
                 let identifier = unique ? pendingID : (sendsID ? DeviceID.hwid(for: existing?.id) : nil)
@@ -284,9 +374,11 @@ struct AddServerSheet: View {
                 let result = try await SubscriptionFetcher.fetch(
                     url,
                     hwid: identifier,
-                    userAgent: profile.presetUserAgent ?? store.settings.userAgentOverride)
+                    userAgent: profile.presetUserAgent ?? store.settings.userAgentOverride,
+                    trustedRedirectOrigins: allowed,
+                    isCurrent: isCurrent)
                 guard !Task.isCancelled else { return }
-                guard store.subscriptions.first(where: { $0.url == url })?.id == existing?.id else {
+                guard isCurrent() else {
                     errorMessage = loc("The subscription changed. Try again.")
                     return
                 }
@@ -306,6 +398,9 @@ struct AddServerSheet: View {
                 if unique, let identifier { DeviceID.setManual(identifier, for: id) }
                 let global = store.settings.sendHwid
                 store.mutateSubscription(id: id) { source in
+                    if !approved.isEmpty, (source.trustedRedirectOrigins ?? []) == snapshot.saved {
+                        source.trustedRedirectOrigins = allowed
+                    }
                     if profile != .automatic { source.requestAs = profile }
                     if existing == nil {
                         source.sendHWID = sendsID == global ? nil : sendsID
@@ -314,11 +409,38 @@ struct AddServerSheet: View {
                 }
                 dismiss()
             } catch {
-                errorMessage = error.localizedDescription
+                guard !Task.isCancelled else { return }
+                guard isCurrent() else {
+                    errorMessage = loc("The subscription changed. Try again.")
+                    return
+                }
+                if let issue = error as? SubscriptionRedirectIssue {
+                    redirectReview = RedirectReview(snapshot: snapshot, issue: issue, approved: approved)
+                } else if !(error is CancellationError), (error as? URLError)?.code != .cancelled {
+                    errorMessage = importFailure(error)
+                }
             }
 
         case .unrecognized:
             errorMessage = loc("Not a link or subscription URL")
+        }
+    }
+
+    /// Network and decoding errors can carry the full private URL.
+    private func importFailure(_ error: Error) -> String {
+        switch error {
+        case SubscriptionFetcher.FetchError.maxDevicesReached:
+            return loc.northwake("This subscription has reached its device limit.",
+                                 "Достигнут лимит устройств для этой подписки.")
+        case SubscriptionFetcher.FetchError.httpStatus(let status):
+            return loc.northwake("The provider returned HTTP \(status).", "Провайдер вернул HTTP \(status).")
+        case SubscriptionFetcher.FetchError.tooLarge:
+            return loc.northwake("The subscription file is too large.", "Файл подписки слишком большой.")
+        case SubscriptionFetcher.FetchError.undecodableBody:
+            return loc.northwake("Could not read the subscription format.", "Не удалось распознать формат подписки.")
+        default:
+            return loc.northwake("Could not load the subscription. Check the link and connection.",
+                                 "Не удалось загрузить подписку. Проверьте ссылку и подключение.")
         }
     }
 }

@@ -26,12 +26,60 @@ final class ServerStore {
     private(set) var fileBackedURLs: Set<UUID> = []
     @ObservationIgnored private var refreshTokens: [UUID: UUID] = [:]
 
+    @ObservationIgnored private var recentAutomaticAttempts: [UUID: ContinuousClock.Instant] = [:]
+
+    /// Login, wake and the scheduler can report readiness together. A failed
+    /// panel must not be retried on every brief Wi-Fi transition. Manual
+    /// requests remain available and have priority over background work.
+    func reserveAutomaticRefresh(id: UUID, now: ContinuousClock.Instant = .now) -> Bool {
+        guard refreshTokens[id] == nil, redirectIssues[id] == nil else { return false }
+        if let prior = recentAutomaticAttempts[id], prior.duration(to: now) < .seconds(60) {
+            return false
+        }
+        recentAutomaticAttempts[id] = now
+        return true
+    }
+
+    /// Pending consent is transient. Neither a rejected link nor its path is
+    /// saved to disk. A successful approval persists only the HTTPS origin.
+    private(set) var redirectIssues: [UUID: SubscriptionRedirectIssue] = [:]
+
+    func recordRedirectIssue(_ issue: SubscriptionRedirectIssue, token: UUID, id: UUID, url: String) {
+        guard isCurrentRefresh(token, id: id, url: url) else { return }
+        redirectIssues[id] = issue
+    }
+
+    @discardableResult
+    func approveRedirect(_ issue: SubscriptionRedirectIssue, for id: UUID) -> Bool {
+        guard redirectIssues[id] == issue,
+              case let .approvalRequired(origin, destination) = issue,
+              let source = subscriptions.first(where: { $0.id == id }),
+              let link = source.url.flatMap(SubscriptionFetcher.subscriptionURL),
+              SubscriptionFetcher.origin(link) == origin,
+              let target = URL(string: destination), target.scheme == "https",
+              SubscriptionFetcher.origin(target) == destination, destination != origin else { return false }
+        redirectIssues[id] = nil
+        mutateSubscription(id: id) { source in
+            var trusted = source.trustedRedirectOrigins ?? []
+            if !trusted.contains(destination) { trusted.append(destination) }
+            source.trustedRedirectOrigins = trusted
+        }
+        return true
+    }
+
+    func revokeRedirects(for id: UUID) {
+        refreshTokens[id] = nil
+        redirectIssues[id] = nil
+        mutateSubscription(id: id) { $0.trustedRedirectOrigins = nil }
+    }
+
     /// A response belongs to a particular incarnation of a source. Starting
     /// another refresh supersedes the earlier one even if the URL is identical.
     func beginRefresh(id: UUID, url: String) -> UUID? {
         guard subscriptions.contains(where: { $0.id == id && $0.url == url }) else { return nil }
         let token = UUID()
         refreshTokens[id] = token
+        redirectIssues[id] = nil
         return token
     }
 
@@ -338,6 +386,7 @@ final class ServerStore {
         if let idx {
             id = subscriptions[idx].id
             refreshTokens[id] = nil
+            redirectIssues[id] = nil
             // Preserve UI state and identity, refresh the contents. A fetch
             // reparses every entry and so mints a new id for each one; matching
             // them back onto what is stored is what keeps group membership,
@@ -372,7 +421,17 @@ final class ServerStore {
     /// Applies an in-place edit to one subscription and persists it.
     func mutateSubscription(id: UUID, _ body: (inout Subscription) -> Void) {
         guard let idx = subscriptions.firstIndex(where: { $0.id == id }) else { return }
+        let priorURL = subscriptions[idx].url
+        let priorTrust = subscriptions[idx].trustedRedirectOrigins
         body(&subscriptions[idx])
+        if priorURL != subscriptions[idx].url {
+            subscriptions[idx].trustedRedirectOrigins = nil
+            recentAutomaticAttempts[id] = nil
+        }
+        if priorURL != subscriptions[idx].url || priorTrust != subscriptions[idx].trustedRedirectOrigins {
+            refreshTokens[id] = nil
+            redirectIssues[id] = nil
+        }
         save()
     }
 
@@ -393,6 +452,8 @@ final class ServerStore {
         if let last = settings.lastSelectedServerID, removed.contains(last) { settings.lastSelectedServerID = nil }
         if let entry = settings.chainEntryServerID, removed.contains(entry) { settings.chainEntryServerID = nil }
         refreshTokens[id] = nil
+        redirectIssues[id] = nil
+        recentAutomaticAttempts[id] = nil
         subscriptions.removeAll { $0.id == id }
         Keychain.remove(account: KeychainAccount.subscriptionURL(id))
         DeviceID.clearOverride(for: id)

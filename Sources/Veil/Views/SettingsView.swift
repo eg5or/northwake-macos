@@ -730,6 +730,14 @@ struct SettingsView: View {
                     )
                 }
                 .onChange(of: store.settings.autoUpdateIntervalHours) { _, _ in store.save() }
+                Toggle(loc.northwake("Wait for Northwake TUN before automatic updates",
+                                     "Ждать подключения TUN Northwake перед автообновлением"),
+                       isOn: $store.settings.autoUpdateOnlyWhileTUN)
+                    .onChange(of: store.settings.autoUpdateOnlyWhileTUN) { _, _ in store.save() }
+                Text(loc.northwake(
+                    "Before each automatic subscription request, Northwake checks network and TUN status on this Mac. Routing rules still apply. This setting does not enable a kill switch or restrict manual updates.",
+                    "Перед каждым автоматическим запросом подписки Northwake проверяет состояние сети и TUN на этом Mac. Правила маршрутизации остаются в силе. Настройка не включает Kill Switch и не ограничивает ручное обновление."))
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
 

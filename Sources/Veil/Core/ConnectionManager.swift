@@ -159,7 +159,7 @@ final class ConnectionManager {
     var wakeCheckedAt: Date?
     @ObservationIgnored var wakeCheckTask: Task<Void, Never>?
     @ObservationIgnored var checkOnRestore = false
-    @ObservationIgnored var observedInitialPath = false
+    var observedInitialPath = false
     @ObservationIgnored var wakeProbe = WakeProbe()
     @ObservationIgnored var wakeDefaults = UserDefaults.standard
 
@@ -424,6 +424,7 @@ final class ConnectionManager {
             && !forceTransportRefresh
 
         networkRecoveryTask?.cancel()
+        networkRecoveryTask = nil
         stopWatchdog()
         activeServer = server
         if !keepTransport { teardownTransport() }

@@ -159,6 +159,7 @@ struct AppSettings: Codable, Equatable {
     var appearance: AppAppearance = .system
     var language: AppLanguage = .system
     var autoUpdateSubscriptions: Bool = true
+    var autoUpdateOnlyWhileTUN: Bool = false
     var autoUpdateIntervalHours: Int = 12
 
     /// Intervals offered for `autoUpdateIntervalHours`, in hours.
@@ -334,6 +335,7 @@ struct AppSettings: Codable, Equatable {
         appearance = get(.appearance, .system)
         language = get(.language, .system)
         autoUpdateSubscriptions = get(.autoUpdateSubscriptions, true)
+        autoUpdateOnlyWhileTUN = get(.autoUpdateOnlyWhileTUN, false)
         autoUpdateIntervalHours = get(.autoUpdateIntervalHours, 12)
         closeToTray = get(.closeToTray, true)
         hideDockIcon = get(.hideDockIcon, false)

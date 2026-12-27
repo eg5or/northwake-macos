@@ -22,6 +22,7 @@ struct SubscriptionHeader: View {
     @State private var noteExpanded = false
     @State private var isNoteHovered = false
     @State private var isDropTargeted = false
+    @State private var showSourceDetails = false
 
     private var isPinned: Bool { subscription.pinned == true }
 
@@ -90,6 +91,22 @@ struct SubscriptionHeader: View {
                     menu
                 }
                 .animation(.easeOut(duration: 0.15), value: isHovered)
+            }
+
+            if store.redirectIssues[subscription.id] != nil {
+                Button {
+                    showSourceDetails = true
+                } label: {
+                    Label(loc.northwake("Redirect paused. Review in Sources",
+                                        "Перенаправление остановлено. Открыть «Источники»"),
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.orange)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, compact ? 0 : 22)
             }
 
             if let note = subscription.note, !note.isEmpty {
@@ -177,6 +194,24 @@ struct SubscriptionHeader: View {
                 isDropTargeted = targeted
             }
         }
+        // The Sources tab can be hidden. Keep review and revocation available
+        // from the affected subscription without changing window preferences.
+        .sheet(isPresented: $showSourceDetails) {
+            VStack(spacing: 10) {
+                HStack {
+                    Text(loc("Sources")).font(.headline)
+                    Spacer()
+                    Button(loc("Close")) { showSourceDetails = false }
+                        .keyboardShortcut(.cancelAction)
+                        .glassButton()
+                }
+                .padding(.horizontal, 12)
+                SourcesView(initialSourceID: subscription.id)
+            }
+            .padding(.vertical, 12)
+            .frame(width: 684, height: 510)
+            .amoledSurface()
+        }
     }
 
     private var menu: some View {
@@ -228,6 +263,14 @@ struct SubscriptionHeader: View {
             .disabled(index == store.subscriptions.count - 1)
             if !subscription.isManual {
                 Divider()
+                if store.redirectIssues[subscription.id] != nil || subscription.trustedRedirectOrigins?.isEmpty == false {
+                    Button {
+                        showSourceDetails = true
+                    } label: {
+                        Label(loc.northwake("Review redirects in Sources", "Перенаправления в «Источниках»"),
+                              systemImage: "arrow.triangle.branch")
+                    }
+                }
                 Button {
                     Task { await SubscriptionService.refresh(subscription, into: store) }
                 } label: {

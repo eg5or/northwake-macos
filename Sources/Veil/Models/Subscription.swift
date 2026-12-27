@@ -31,6 +31,10 @@ struct Subscription: Codable, Identifiable, Equatable {
     /// Optional so that stores written by older builds still decode.
     var hasStoredURL: Bool?
 
+    /// HTTPS destinations approved for this specific source. Existing stores
+    /// start with no approvals. Never put a complete subscription URL here.
+    var trustedRedirectOrigins: [String]?
+
     // Panel metadata (see `SubscriptionMetadata`). All optional: a panel that
     // says nothing leaves them nil.
     var supportURL: String?
