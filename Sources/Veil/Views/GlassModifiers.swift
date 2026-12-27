@@ -86,11 +86,12 @@ struct DockStatusPill: View {
                         Image(systemName: "arrow.down")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(Self.emerald)
-                        Text(Self.formatRate(traffic.rxPerSec))
+                        Text(verbatim: traffic.display.received)
                             .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                             .foregroundStyle(.primary)
-                            .contentTransition(reduceMotion ? .identity : .numericText())
-                            .frame(minWidth: 58, alignment: .leading)
+                            .frame(width: 74, alignment: .leading)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
 
                     Rectangle()
@@ -101,16 +102,20 @@ struct DockStatusPill: View {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(Color.accentColor)
-                        Text(Self.formatRate(traffic.txPerSec))
+                        Text(verbatim: traffic.display.sent)
                             .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                             .foregroundStyle(.secondary)
-                            .contentTransition(reduceMotion ? .identity : .numericText())
-                            .frame(minWidth: 58, alignment: .leading)
+                            .frame(width: 74, alignment: .leading)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 32)
-                .dockCapsule()
+                // The rate pill has no controls. Avoid interactive glass and
+                // avoid relaying digit changes into the dock's layout.
+                .background(.regularMaterial, in: Capsule())
+                .transaction { $0.animation = nil }
                 .transition(.opacity)
             } else if totalServers > 0 {
                 HStack(spacing: 7) {
@@ -143,18 +148,6 @@ struct DockStatusPill: View {
             }
         }
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: connection.isConnected)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: traffic.rxPerSec)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: traffic.txPerSec)
-    }
-
-    private static func formatRate(_ bytesPerSec: Double) -> String {
-        if bytesPerSec < 100 {
-            return "0 KB/s"
-        } else if bytesPerSec < 1024 * 1024 {
-            return String(format: "%.0f KB/s", bytesPerSec / 1024)
-        } else {
-            return String(format: "%.1f MB/s", bytesPerSec / (1024 * 1024))
-        }
     }
 }
 

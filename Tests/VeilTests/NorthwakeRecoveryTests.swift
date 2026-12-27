@@ -199,6 +199,54 @@ final class NorthwakeStartupTests: XCTestCase {
         XCTAssertNil(NorthwakeStartup.target(enabled: false, selection: other, pin: pinned.uuidString))
         XCTAssertNil(NorthwakeStartup.target(enabled: true, selection: other, pin: "invalid"))
     }
+
+    private let pin = UUID()
+    private let selection = UUID()
+    private let attempt = UUID()
+
+    private func request(enabled: Bool = true, selection: UUID? = nil, pin: String? = nil,
+                         mode: TunnelMode = .tun, attempt: UUID? = nil) -> NorthwakeStartup {
+        NorthwakeStartup(enabled: enabled, selection: selection ?? self.selection,
+                         pin: pin ?? self.pin.uuidString, mode: mode, attempt: attempt ?? self.attempt)
+    }
+
+    func testWaitsForFirstRealPathAndUsesOnlyThePinnedServer() {
+        let start = request()
+        // Before the first NWPath callback the manager's optimistic default is true.
+        XCTAssertEqual(start.action(current: start, state: .disconnected, available: true, pathObserved: false,
+                                    reachable: true, expired: false), .wait)
+        XCTAssertEqual(start.action(current: start, state: .disconnected, available: true, pathObserved: true,
+                                    reachable: false, expired: false), .wait)
+        XCTAssertEqual(start.action(current: start, state: .disconnected, available: true, pathObserved: true,
+                                    reachable: true, expired: false), .connect(pin))
+        XCTAssertEqual(start.action(current: start, state: .disconnected, available: true, pathObserved: true,
+                                    reachable: false, expired: true), .timeout)
+    }
+
+    func testNoDelayedConnectAfterManualActionOrSettingsChange() {
+        let start = request()
+        for changed in [request(attempt: UUID()), request(selection: UUID()), request(pin: ""),
+                        request(pin: UUID().uuidString), request(enabled: false), request(mode: .systemProxy)] {
+            XCTAssertEqual(start.action(current: changed, state: .disconnected, available: true, pathObserved: true,
+                                        reachable: true, expired: false), .cancel)
+        }
+        for state in [ConnectionState.connecting, .connected, .failed("manual")] {
+            XCTAssertEqual(start.action(current: start, state: state, available: true, pathObserved: true,
+                                        reachable: true, expired: false), .cancel)
+        }
+    }
+
+    func testDeletedPinDoesNotFallBackToExistingSelection() {
+        let start = request()
+        XCTAssertEqual(start.action(current: start, state: .disconnected, available: false, pathObserved: true,
+                                    reachable: true, expired: false), .missing)
+    }
+
+    func testInvalidPinNeverFallsBackToSelectionOrWaitsForNetwork() {
+        let start = request(pin: "malformed")
+        XCTAssertEqual(start.action(current: start, state: .disconnected, available: true, pathObserved: false,
+                                    reachable: false, expired: false), .missing)
+    }
 }
 
 final class NorthwakeIsolationTests: XCTestCase {

@@ -12,6 +12,8 @@ struct VeilApp: App {
     @State private var menuBar = MenuBarController()
     @State private var widgetBridge = WidgetBridge()
     @State private var deepLink = DeepLinkCoordinator()
+    @State private var hiddenStartupAttempt: UUID?
+    @State private var startupNotice: String?
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     /// Startup needs to be able to raise the update window when the previous
     /// install left a failure behind.
@@ -33,10 +35,22 @@ struct VeilApp: App {
                 .environment(deepLink)
                 .frame(minWidth: CompactLayout.minimumWidth, minHeight: 520)
                 .onAppear { startUp() }
+                .alert(loc("Auto-connect on launch"),
+                       isPresented: Binding(get: { startupNotice != nil },
+                                            set: { if !$0 { startupNotice = nil } })) {
+                    Button("OK") { startupNotice = nil }
+                } message: { Text(startupNotice ?? "") }
         }
         .windowResizability(.contentSize)
         .onChange(of: store.settings.showMenuBarIcon) { _, visible in
             menuBar.setVisible(visible)
+        }
+        .onChange(of: connection.state) { _, state in
+            guard let attempt = hiddenStartupAttempt, state != .connecting else { return }
+            hiddenStartupAttempt = nil
+            if case .failed = state, connection.connectionAttempt == attempt {
+                revealStartupFailure()
+            }
         }
         .onChange(of: connection.isConnected) { _, connected in
             let degraded = connection.degradedReason != nil || connection.proxyRestoreError != nil
@@ -91,8 +105,7 @@ struct VeilApp: App {
     /// `onAppear` fires again every time the window is reopened from the menu
     /// bar. Running all of this a second time tore the live TUN core down (the
     /// crash cleanup below cannot tell a leftover tunnel from the current one),
-    /// reconnected on top of a working connection and re-registered the login
-    /// item — so the guard is not an optimisation.
+    /// reconnected on top of a working connection — so the guard is essential.
     private func startUp() {
         guard !appDelegate.didStartUp else { return }
         appDelegate.didStartUp = true
@@ -146,16 +159,12 @@ struct VeilApp: App {
         // launched beside a live one would otherwise mistake the running
         // connection for crash leftovers and tear it down.
         if isPrimary {
-            let defaults = UserDefaults.standard
-            let autoConnectID = NorthwakeStartup.target(
-                enabled: store.settings.autoConnectOnLaunch,
-                selection: store.selectedServerID,
-                pin: defaults.string(forKey: "northwake.pin"))
-            if defaults.bool(forKey: "northwake.startHidden"), store.settings.showMenuBarIcon,
-               store.server(withID: autoConnectID ?? store.selectedServerID) != nil,
-               !store.settings.autoConnectOnLaunch || store.server(withID: autoConnectID) != nil {
-                DispatchQueue.main.async { NSApp.hide(nil) }
-            }
+            // Capture the user's intent before cleanup yields to manual actions.
+            let startup = NorthwakeStartup.capture(store, connection)
+            let available = store.server(withID: startup.enabled ? startup.targetID : startup.selection) != nil
+            let hidden = UserDefaults.standard.bool(forKey: "northwake.startHidden")
+                && store.settings.showMenuBarIcon && available && deepLink.pendingSubscription == nil
+            if hidden { DispatchQueue.main.async { NSApp.hide(nil) } }
             Task {
                 let restoreErrors = await ConnectionManager.onTransport {
                     // Put back proxy settings a crash left pointing at a dead port
@@ -170,9 +179,9 @@ struct VeilApp: App {
                     connection.logEvent(.warn, component: .proxy,
                                         "could not restore saved system proxy settings after previous session",
                                         fields: [("error", summary)])
-                } else if let server = store.server(withID: autoConnectID), !connection.isConnected {
-                    if let autoConnectID { store.select(autoConnectID) }
-                    connection.connect(to: server)
+                    if hidden { revealStartupFailure() }
+                } else if startup.enabled {
+                    await autoConnect(startup, available: available, hidden: hidden)
                 }
             }
         } else {
@@ -212,6 +221,53 @@ struct VeilApp: App {
             updater.checkOnLaunch()
         }
         scheduleBackgroundRefresh()
+    }
+
+    /// Login can precede Wi-Fi. Reuse the path monitor without sending probes or
+    /// initiating a second connection after a user has disconnected.
+    private func autoConnect(_ startup: NorthwakeStartup, available: Bool, hidden: Bool) async {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(120))
+        while !Task.isCancelled {
+            let action = startup.action(
+                current: .capture(store, connection),
+                state: connection.state, available: available,
+                pathObserved: connection.observedInitialPath,
+                reachable: connection.isNetworkSatisfied && !connection.isSleeping,
+                expired: ContinuousClock.now >= deadline)
+            switch action {
+            case .cancel:
+                return
+            case .wait:
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                continue
+            case .connect(let id):
+                if let server = store.server(withID: id) {
+                    store.select(id)
+                    connection.connect(to: server)
+                    if hidden { hiddenStartupAttempt = connection.connectionAttempt }
+                    return
+                }
+                fallthrough
+            case .missing:
+                startupNotice = loc.northwake(
+                    "The startup server is unavailable. Select a server in Northwake settings.",
+                    "Сервер для автоподключения недоступен. Выбери сервер в настройках Northwake.")
+            case .timeout:
+                startupNotice = loc.northwake(
+                    "No network was available for two minutes. Connect manually when you are online.",
+                    "За две минуты сеть не появилась. Когда она будет доступна, подключись вручную.")
+            }
+            if hidden { revealStartupFailure() }
+            return
+        }
+    }
+
+    private func revealStartupFailure() {
+        openWindow(id: WindowID.main)
+        DispatchQueue.main.async {
+            NSApp.unhide(nil)
+            DockIcon.activate()
+        }
     }
 
     /// Keeps subscriptions, community lists and the update check fresh while
@@ -809,7 +865,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-enum NorthwakeStartup {
+struct NorthwakeStartup: Equatable {
+    let enabled: Bool
+    let selection: UUID?
+    let pin: String?
+    let mode: TunnelMode
+    let attempt: UUID
+
+    @MainActor
+    static func capture(_ store: ServerStore, _ connection: ConnectionManager) -> Self {
+        // An unset pin and an explicit unpin are equivalent. A non-string
+        // value is invalid and must never silently select another server.
+        let pin = UserDefaults.standard.object(forKey: "northwake.pin") ?? ""
+        return Self(enabled: store.settings.autoConnectOnLaunch,
+                    selection: store.selectedServerID,
+                    pin: pin as? String ?? "invalid",
+                    mode: store.settings.mode, attempt: connection.connectionAttempt)
+    }
+
+    var targetID: UUID? { Self.target(enabled: enabled, selection: selection, pin: pin) }
+
+    enum Action: Equatable {
+        case cancel, wait, timeout, missing, connect(UUID)
+    }
+
+    func action(current: Self, state: ConnectionState, available: Bool,
+                pathObserved: Bool, reachable: Bool, expired: Bool) -> Action {
+        // Both connect and disconnect rotate the attempt, even if the state
+        // is already back to disconnected when we check again.
+        guard enabled, current == self, state == .disconnected else { return .cancel }
+        guard available, let targetID else { return .missing }
+        guard !expired else { return .timeout }
+        guard pathObserved && reachable else { return .wait }
+        return .connect(targetID)
+    }
+
     // A missing pin must not silently route through an unintended exit.
     static func target(enabled: Bool, selection: UUID?, pin: String?) -> UUID? {
         guard enabled else { return nil }

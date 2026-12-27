@@ -51,9 +51,9 @@ struct ServerRow: View {
                     .font(.system(size: 13))
                     .help(Text("\(NodeFacets.countryName(for: exitCode!)) (\(exitCode!))"))
             } else if showExitCountry, isDetectingCountry, !nameHasFlag {
-                ProgressView()
-                    .controlSize(.mini)
-                    .scaleEffect(0.65)
+                Image(systemName: "globe")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                     .frame(width: 14, height: 14)
                     .help(loc("Checking exit countries…"))
             }
@@ -169,7 +169,9 @@ struct ServerRow: View {
     @ViewBuilder
     private var latencyBadge: some View {
         if isTesting {
-            ProgressView().controlSize(.mini)
+            Image(systemName: "ellipsis")
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(loc("Test ping"))
         } else if let outer = latency {
             if let ms = outer {
                 Text(verbatim: "\(ms) ms")

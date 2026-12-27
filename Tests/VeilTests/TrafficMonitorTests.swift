@@ -1,5 +1,6 @@
 #if os(macOS)
 import XCTest
+import Observation
 @testable import Veil
 
 @MainActor
@@ -31,5 +32,36 @@ final class TrafficMonitorTests: XCTestCase {
         XCTAssertEqual(monitor.tcpActive, 7)
         XCTAssertEqual(monitor.udpActive, 2)
     }
+    func testDisplayUnitsAndRounding() {
+        XCTAssertEqual(TrafficDisplay(down: 511).received, "0 KB/s")
+        XCTAssertEqual(TrafficDisplay(down: 512).received, "1 KB/s")
+        XCTAssertEqual(TrafficDisplay(up: 1536).sent, "2 KB/s")
+        XCTAssertEqual(TrafficDisplay(down: 1_048_576).received, "1.0 MB/s")
+        XCTAssertEqual(TrafficDisplay(up: 1_073_741_824).sent, "1.0 GB/s")
+    }
+
+    func testIdenticalVisibleRatesDoNotInvalidateDisplay() {
+        let monitor = TrafficMonitor()
+        monitor.apply(.init(up: 1500, down: 1024))
+        withObservationTracking {
+            _ = monitor.display
+        } onChange: {
+            XCTFail("Rounding-equivalent updates invalidated the display")
+        }
+        monitor.apply(.init(up: 1501, down: 1100, upTotal: 7_000_000))
+        XCTAssertEqual(monitor.txPerSec, 1501)
+        XCTAssertEqual(monitor.rxPerSec, 1100)
+        XCTAssertEqual(monitor.upTotal, 7_000_000)
+    }
+
+    func testChangedLabelUpdatesBothRatesAndResetClearsThem() {
+        let monitor = TrafficMonitor()
+        monitor.apply(.init(up: 9000, down: 10000))
+        XCTAssertEqual(monitor.display.sent, "9 KB/s")
+        XCTAssertEqual(monitor.display.received, "10 KB/s")
+        monitor.reset()
+        XCTAssertEqual(monitor.display, TrafficDisplay())
+    }
+
 }
 #endif

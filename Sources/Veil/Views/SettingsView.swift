@@ -966,6 +966,7 @@ private struct NorthwakeSettings: View {
     @AppStorage("northwake.startHidden") private var hidden = false
     @AppStorage("northwake.pin") private var pin = ""
     @AppStorage("northwake.quiet") private var quiet = false
+    @AppStorage("northwake.probeOnOpen") private var probeOnOpen = false
 
     private func tr(_ en: String, _ ru: String) -> String { loc.northwake(en, ru) }
     private var pinned: ProxyConfig? { store.server(withID: UUID(uuidString: pin)) }
@@ -1044,6 +1045,11 @@ private struct NorthwakeSettings: View {
                 .font(.callout).foregroundStyle(.secondary)
         }
         Section(tr("Power", "Энергопотребление")) {
+            Toggle(tr("Test servers when the list opens", "Проверять серверы при открытии списка"), isOn: $probeOnOpen)
+                .disabled(quiet)
+            Text(tr("Off by default. You can still run Test Ping or sort by latency. Automatic tests pause with live counters.",
+                    "По умолчанию выключено. Тест пинга и сортировка по задержке остаются доступны. Пауза счётчиков отключает автоматические тесты."))
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Toggle(tr("Pause live traffic counters", "Отключить обновление счётчиков трафика"), isOn: $quiet)
             Text(tr("Stops live updates even with the main window open. The tunnel stays connected.",
                     "Счётчики не обновляются даже в открытом окне. Туннель продолжает работать."))

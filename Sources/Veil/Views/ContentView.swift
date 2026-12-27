@@ -48,6 +48,7 @@ struct ContentView: View {
     /// Owned here rather than in `DockStatusPill` so toggling the log pane or
     /// switching tabs does not tear down the sampler and flash `0 KB/s`.
     @AppStorage("northwake.quiet") private var quiet = false
+    @AppStorage("northwake.probeOnOpen") private var probeOnOpen = false
     @State private var traffic = TrafficMonitor()
     /// False while the main window is minimized, hidden (Cmd+H), on another
     /// Space, or completely occluded, so background traffic polling pauses.
@@ -155,6 +156,11 @@ struct ContentView: View {
 
     private var showUpdateBanner: Bool {
         updater.pendingRelease != nil || updater.isDownloading
+    }
+
+    private var allowOpeningProbe: Bool {
+        probeOnOpen && !quiet && isWindowVisible && mode == .connection &&
+            !isRefreshing && connection.state != .connecting
     }
 
     private var shouldMonitorTraffic: Bool {
@@ -275,12 +281,18 @@ struct ContentView: View {
         .sheet(isPresented: $showRouteSheet, onDismiss: presentPendingSubscription) {
             RouteChainSheet().amoledSurface()
         }
-        // Measure once on the first appearance, so the list carries latencies
-        // without the user having to know a Test Ping button exists.
+        // A login launch must never start probes for every subscription.
+        // Manual tests and filters can request a measurement independently.
         .task {
             pinger.mode = store.settings.pingMode
             pinger.probeURL = store.settings.effectivePingURL
             pinger.dialContext = VeilCoreProfileBuilder.dialContext(settings: store.settings, allServers: store.allServers)
+        }
+        .task(id: allowOpeningProbe) {
+            guard allowOpeningProbe else { return }
+            // Let transient windows and the initial login hide settle first.
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            guard !Task.isCancelled, allowOpeningProbe else { return }
             pingAllIfUntested()
         }
         .onChange(of: store.settings.chainEntryServerID) { _, _ in

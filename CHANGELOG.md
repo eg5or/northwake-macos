@@ -1,5 +1,12 @@
 # Northwake changelog
 
+## [0.1.1] — 2026-12-27
+
+- Remove per-tick animations from live speeds and skip duplicate display updates. See [measurements and limitations](PERFORMANCE.md).
+- Make automatic bulk latency tests on window open opt-in. Keep manual tests available.
+- Wait up to two minutes for the network at login, honor cancellation and surface hidden startup failures.
+- Add regression tests for startup decisions, label rounding and exact traffic totals.
+
 ## [0.1.0] — 2026-12-27
 
 - Added optional post-wake HTTPS verification, a bounded reconnect and manual checks.
