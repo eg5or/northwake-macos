@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// Strips secrets out of anything that leaves the app: system log lines, the
 /// in-app log view and the diagnostics export.
@@ -75,6 +76,50 @@ enum Redaction {
         output = replace(in: output, regex: longTokenRegex, template: placeholder)
         return output
     }
+
+    /// Clipboard exports need stronger masking than the local log viewer.
+    /// Strip complete links before a host alias or a known secret can split them.
+    static func sharedText(_ input: String, knownSecrets: [String] = []) -> String {
+        var output = input.replacingOccurrences(of: #"\/"#, with: "/")
+        output = replace(in: output, regex: sharedURLRegex, template: placeholder)
+        output = replace(in: output, regex: queryRegex, template: "?\(placeholder)")
+        output = replace(in: output, regex: endpointFieldRegex, template: "$1\(placeholder)")
+        // Validate candidates locally so a timestamp like 09:10:05 survives.
+        let source = output
+        let full = NSRange(source.startIndex..., in: source)
+        for match in ipv6Candidate.matches(in: source, range: full).reversed() {
+            guard let address = Range(match.range(at: 1), in: source),
+                  let range = Range(match.range, in: output) else { continue }
+            var bytes = in6_addr()
+            if inet_pton(AF_INET6, String(source[address]), &bytes) == 1 {
+                output.replaceSubrange(range, with: placeholder)
+            }
+        }
+        output = replace(in: output, regex: ipv4Regex, template: placeholder)
+        output = replace(in: output, regex: domainRegex, template: placeholder)
+        return text(output, knownSecrets: knownSecrets)
+    }
+
+    // A previous sanitization pass may have masked only the host. Include
+    // bracketed placeholders so the remaining path is removed in full.
+    private static let sharedURLRegex = try! NSRegularExpression(
+        pattern: #"[a-zA-Z][a-zA-Z0-9+.-]*://(?:<[^<>\r\n]+>|[^\s"'<>])+"#
+    )
+    private static let ipv6Candidate = try! NSRegularExpression(
+        pattern: #"(?i)(?<![a-f0-9:])([a-f0-9:]{0,39}:[a-f0-9:]{1,39}(?:\.\d{1,3}){0,3})(?:%[\w.-]+)?"#
+    )
+    private static let ipv4Regex = try! NSRegularExpression(
+        pattern: #"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\d)"#
+    )
+    private static let domainRegex = try! NSRegularExpression(
+        pattern: #"(?i)(?<![\w.-])(?:[\w-]+\.)+[a-z][a-z0-9-]+(?![\w-])"#
+    )
+    private static let queryRegex = try! NSRegularExpression(
+        pattern: #"\?[^\s"'<>?]*=[^\s"'<>]+"#
+    )
+    private static let endpointFieldRegex = try! NSRegularExpression(
+        pattern: #"(?i)(\b(?:sni|server[-_]?name|host|address|short[-_]?id|sid|pbk|spx|username|access[-_]?token|client[-_]?secret)["']?\s*[:=]\s*["']?)[^\s"',;}]+"#
+    )
 
     /// Keeps generic macOS hardware-port service names readable while masking
     /// user-renamed or corporate network service names (e.g. "iPhone de Jean").

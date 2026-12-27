@@ -254,7 +254,7 @@ private struct LogCopyActions: View {
             let snapshot = shownBody
             Task {
                 let redacted = await Task.detached(priority: .utility) {
-                    Redaction.text(snapshot, knownSecrets: secrets)
+                    Redaction.sharedText(ConnectionManager.withoutANSI(snapshot), knownSecrets: secrets)
                 }.value
                 NSPasteboard.general.clearContents()
                 guard NSPasteboard.general.setString(redacted, forType: .string) else { return }
@@ -263,23 +263,6 @@ private struct LogCopyActions: View {
                 copied = false
             }
         }
-
-        Menu {
-            Button(loc("Copy raw logs")) {
-                NSPasteboard.general.clearContents()
-                _ = NSPasteboard.general.setString(shownBody, forType: .string)
-            }
-            .disabled(shownBody.isEmpty)
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 11.5, weight: .medium))
-                .frame(width: 24, height: 24)
-                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .accessibilityLabel(loc("Copy raw logs"))
 
         LogHeaderIconButton(
             systemImage: "trash",

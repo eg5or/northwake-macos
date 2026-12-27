@@ -391,14 +391,15 @@ enum Diagnostics {
             }
         }
 
-        var output = lines.joined(separator: "\n")
+        // A display name may occur inside a URL. An alias containing spaces
+        // would split that URL and leave the rest of its path unmasked.
+        var output = Redaction.sharedText(lines.joined(separator: "\n"), knownSecrets: input.knownSecrets)
         // Replace user-controlled names/hosts with consistent report-local aliases.
         for (raw, alias) in input.nameAliases.sorted(by: { $0.0.count > $1.0.count })
         where raw.count >= 4 {
             output = output.replacingOccurrences(of: raw, with: alias)
         }
-        // Belt and braces: the whole report goes through redaction as well.
-        return Redaction.text(output, knownSecrets: input.knownSecrets)
+        return output
     }
     #else
     static func report(store: ServerStore, logText: String = "") -> String {
@@ -449,10 +450,10 @@ enum Diagnostics {
         let trimmed = tailLines(logText, maxLines: maxLogLines)
         if !trimmed.isEmpty {
             lines.append("## Log (redacted)")
-            lines.append(Redaction.text(trimmed, knownSecrets: secrets))
+            lines.append(trimmed)
         }
 
-        return Redaction.text(lines.joined(separator: "\n"), knownSecrets: secrets)
+        return Redaction.sharedText(lines.joined(separator: "\n"), knownSecrets: secrets)
     }
     #endif
 
@@ -497,8 +498,9 @@ enum Diagnostics {
             if let url = sub.url { secrets.append(url) }
             secrets.append(DeviceID.hwid(for: sub.id))
         }
-        for server in store.allServers {
-            secrets.append(contentsOf: [server.uuid, server.password,
+        for server in store.allServers.flatMap({ [$0] + ($0.alternates ?? []) }) {
+            secrets.append(contentsOf: [server.address, server.sni, server.host,
+                                        server.username, server.uuid, server.password,
                                         server.privateKey, server.presharedKey,
                                         server.publicKey, server.obfsPassword]
                 .compactMap { $0 })

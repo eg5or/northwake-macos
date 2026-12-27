@@ -14,7 +14,8 @@ final class DiagnosticsTests: XCTestCase {
             _ = Keychain.swapVaultForTesting(previousVault)
             try? FileManager.default.removeItem(at: directory)
         }
-        var server = ProxyConfig(name: "NL", proto: .vless, address: "1.2.3.4", port: 443)
+        var server = ProxyConfig(name: "NL", proto: .vless, address: "edge.invalid", port: 443)
+        server.sni = "privateSNI"
         server.uuid = "11111111-2222-3333-4444-555555555555"
         server.password = "super-secret-pass"
         store.addOrUpdateSubscription(
@@ -37,7 +38,7 @@ final class DiagnosticsTests: XCTestCase {
             helperProtocol: 3,
             tunnelUp: true,
             nativeCoreRunning: true,
-            nativeCoreLog: "\u{1B}[31mERROR\u{1B}[0m dial failed password=super-secret-pass Authorization: Bearer tok123456 https://panel.example.com/sub/SecretToken1234567890",
+            nativeCoreLog: "\u{1B}[31mERROR\u{1B}[0m dial failed edge.invalid:443 [2001:db8::8]:443 password=super-secret-pass Authorization: Bearer tok123456 https://panel.example.com/sub/SecretToken1234567890",
             physicalInterface: "en0",
             veilCoreVersion: "0.1.1",
             defaultRouteInterface: "en0",
@@ -48,7 +49,9 @@ final class DiagnosticsTests: XCTestCase {
         let report = Diagnostics.report(
             store: store,
             connection: connection,
-            logText: "2026-12-19T09:10:05.123Z INFO [connection] starting tunnel",
+            logText: "2026-12-19T09:10:05.123Z INFO [connection] starting tunnel privateSNI 192.0.2.111 "
+                + "https://panel.example.com/new-secret https://Main.invalid/hidden-path "
+                + "https://<redacted>/masked-path",
             host: host
         )
 
@@ -74,6 +77,11 @@ final class DiagnosticsTests: XCTestCase {
         // Native core log included with ANSI stripped and secrets redacted
         XCTAssertTrue(report.contains("## Native core log (redacted)"))
         XCTAssertTrue(report.contains("ERROR dial failed"))
+        XCTAssertTrue(report.contains("09:10:05.123Z"))
+        for value in ["edge.invalid", "2001:db8::8", "192.0.2.111", "privateSNI",
+                      "new-secret", "hidden-path", "masked-path"] {
+            XCTAssertFalse(report.contains(value), value)
+        }
         XCTAssertFalse(report.contains("\u{1B}[31m"))
         XCTAssertFalse(report.contains("super-secret-pass"))
         XCTAssertFalse(report.contains("tok123456"))

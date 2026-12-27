@@ -72,6 +72,45 @@ final class RedactionTests: XCTestCase {
         XCTAssertTrue(basic.contains("Basic <redacted>"), "got: \(basic)")
     }
 
+    func testSharedTextMasksNetworkEndpointsWithoutLosingFailureDetails() {
+        let diagnostic = "09:10:05.123Z veil-core 0.1.1 TLS handshake failed (timeout)"
+        let data = """
+        \(diagnostic)
+        dial edge.invalid:443 [2001:db8::8]:443 192.0.2.111:853 scoped fe80::9%en0
+        fallback ::ffff:192.0.2.10 DNS 2001:0db8:abcd:0012:0001:0002:0003:0004
+        SNI=privateName server_name: "secondName" privateRelay
+        """
+        let output = Redaction.sharedText(data, knownSecrets: ["privateRelay"])
+        XCTAssertTrue(output.contains(diagnostic))
+        for value in ["edge.invalid", "2001:", "fe80", "%en0", "192.0.2", "::ffff",
+                      "privateName", "secondName", "privateRelay"] {
+            XCTAssertFalse(output.contains(value), value)
+        }
+    }
+
+    func testSharedTextRemovesPathsAfterPartialMasking() {
+        for host in ["<redacted>", "<alias>:8443", "sub-1-host", "<Server 1>.invalid", "***"] {
+            let input = "refresh https://\(host)/new-secret # failed"
+            XCTAssertEqual(Redaction.sharedText(input), "refresh <redacted> # failed")
+        }
+    }
+
+    func testSharedTextDropsUnknownLinksAndStandaloneParameters() {
+        let data = #"""
+        HTTP 403 https://user:secret@panel.invalid/sub/pathToken?service=account
+        vless://subscriber@node.invalid:443?sid=shortID#privateTag
+        "url":"https:\/\/redirect.invalid\/rawCode" fallback ?id=unknown&owner=private
+        pbk=publicKey sid=ab12 password=short
+        """#
+        let output = Redaction.sharedText(data)
+        XCTAssertTrue(output.contains("HTTP 403"))
+        for value in ["user", "secret", "invalid", "pathToken", "account", "subscriber",
+                      "shortID", "privateTag", "rawCode", "unknown", "private", "publicKey",
+                      "ab12", "short"] {
+            XCTAssertFalse(output.contains(value), value)
+        }
+    }
+
     func testSafeServiceLabelKeepsStandardAndMasksCustomNames() {
         XCTAssertEqual(Redaction.safeServiceLabel("Wi-Fi"), "Wi-Fi")
         XCTAssertEqual(Redaction.safeServiceLabel("Thunderbolt Bridge"), "Thunderbolt Bridge")

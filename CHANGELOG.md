@@ -1,5 +1,9 @@
 # Northwake changelog
 
+## Unreleased
+
+- Apply the same redaction to copied logs and diagnostic reports. Remove the raw log copy shortcut. Mask endpoint fields, IP addresses, complete links and subscription parameters before replacing display names. Review copied text before sharing. Unstructured logs can still contain private information.
+
 ## [0.1.1] — 2026-12-27
 
 - Remove per-tick animations from live speeds and skip duplicate display updates. See [measurements and limitations](PERFORMANCE.md).
