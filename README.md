@@ -56,6 +56,7 @@ Use Xcode 26 and the macOS 26 SDK. Keep the upstream project and scheme names in
 git clone https://github.com/eg5or/northwake-macos.git
 cd northwake-macos
 Scripts/fetch-veil-core.sh
+python3 -I Scripts/check-test-target.py
 swift test --jobs 3
 python3 -I Scripts/benchmark-window/run.py --build-only
 Scripts/test-main-window.sh
@@ -64,8 +65,14 @@ Scripts/package-app.sh
 
 For Intel cross-compilation on Apple Silicon use `TARGET_ARCH=x86_64 Scripts/fetch-veil-core.sh` followed by `Scripts/package-app.sh 0.1.4 x86_64`. Fetch your native core again before running local tests. The helper is pinned to the ad hoc build and may require reinstallation after updates.
 
-Tests cover subscription parsing, mocked wake events and network loss, cancellation, local engine configuration, selector switching and privacy regressions. Real sleep, carrier behavior, provider compatibility and energy use require testing on the target hardware. This preview has no independent security audit.
+The test target check compares the files compiled by Xcode with the SwiftPM test directory. Tests cover subscription parsing, mocked wake events and network loss, cancellation, local engine configuration, selector switching and privacy regressions. Real sleep, carrier behavior, provider compatibility and energy use require testing on the target hardware. This preview has no independent security audit.
+
+## Publishing a preview
+
+Follow the [release steps](CONTRIBUTING.md#releasing) and merge the version and changelog into `main`. Start the [Release workflow](.github/workflows/release.yml) with `Scripts/release.sh X.Y.Z --draft --prerelease`. The workflow creates the tag and uploads the two app archives. A pre-existing tag blocks the run.
+
+Before publishing, separately attach the matching Veil Core source archive (`veil-core-0.2.7-source.tar.gz` for this preview) and `SHA256SUMS-macos.txt`. Verify that the checksums cover both app archives and the source archive.
 
 ## Source and credits
 
-Modified December 2026 from [Veil for macOS](https://github.com/The-Veil-Foundation/veil-macos/tree/7828193ea6dc9766ad2b0971e74c0ee4b53c0fc1). Original authors retain their copyrights. See [Northwake changes](CHANGELOG.md). The application is distributed under [GNU AGPL v3](LICENSE). The separate, unmodified [Veil Core 0.2.7](https://github.com/The-Veil-Foundation/veil-core/tree/v0.2.7) is distributed under [GPL v3](https://github.com/The-Veil-Foundation/veil-core/blob/v0.2.7/LICENSE). [Corresponding engine source](https://github.com/The-Veil-Foundation/veil-core/archive/refs/tags/v0.2.7.tar.gz) and [build instructions](Scripts/build-veil-core.sh) are available publicly.
+Modified December 2026 from [Veil for macOS](https://github.com/The-Veil-Foundation/veil-macos/tree/7828193ea6dc9766ad2b0971e74c0ee4b53c0fc1). Original authors retain their copyrights. See [Northwake changes](CHANGELOG.md). The application is distributed under [GNU AGPL v3](LICENSE). The separate, unmodified [Veil Core 0.2.7](https://github.com/The-Veil-Foundation/veil-core/tree/v0.2.7) is distributed under [GPL-3.0-or-later](https://github.com/The-Veil-Foundation/veil-core/blob/v0.2.7/LICENSE). [Corresponding engine source](https://github.com/The-Veil-Foundation/veil-core/archive/refs/tags/v0.2.7.tar.gz) and [build instructions](Scripts/build-veil-core.sh) are available publicly.

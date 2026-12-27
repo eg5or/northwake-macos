@@ -44,4 +44,4 @@
 
 Результат показывает доступность интернета. Он не подтверждает географию выхода и не гарантирует защиту от утечек трафика. Проверка не заменяет тест на реальном устройстве. Автоматическая проверка обновлений выключена по умолчанию.
 
-Проект основан на [Veil](https://github.com/The-Veil-Foundation/veil-macos) и сохраняет [AGPL v3](LICENSE). Отдельное ядро [Veil Core 0.2.7](https://github.com/The-Veil-Foundation/veil-core/tree/v0.2.7) распространяется по GPL v3. [Изменения](CHANGELOG.md) и [исходники ядра](https://github.com/The-Veil-Foundation/veil-core/archive/refs/tags/v0.2.7.tar.gz).
+Проект основан на [Veil](https://github.com/The-Veil-Foundation/veil-macos) и сохраняет [AGPL v3](LICENSE). Отдельное ядро [Veil Core 0.2.7](https://github.com/The-Veil-Foundation/veil-core/tree/v0.2.7) распространяется по GPL-3.0-or-later. [Изменения](CHANGELOG.md) и [исходники ядра](https://github.com/The-Veil-Foundation/veil-core/archive/refs/tags/v0.2.7.tar.gz).

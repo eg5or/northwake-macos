@@ -88,6 +88,13 @@
 		6E7F75109B351345A014BA19 /* InstanceLockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF5045325588899EF135F251 /* InstanceLockTests.swift */; };
 		6F753A6E276B664DFF5380EB /* LocalizationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D52CD69C62A3604DCC40AA31 /* LocalizationTests.swift */; };
 		16121BE436C00D8771D95019 /* NorthwakeRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F7A6B4EBA56611912261023 /* NorthwakeRecoveryTests.swift */; };
+		0C41E5DA8BAF76D61FA3A787 /* NorthwakeCoreProcessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 302B4B09DCC818A661A9D726 /* NorthwakeCoreProcessTests.swift */; };
+		18433668693FEC8F77936D09 /* NorthwakeLoginTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 642BBBA31208972F9538CBFD /* NorthwakeLoginTests.swift */; };
+		EA2A81D24F26FBD68D2E2E3E /* NorthwakeSelectionUXTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 755FCFFF01A0AEFA51CD9DE8 /* NorthwakeSelectionUXTests.swift */; };
+		5F0406145DB56829AC3C5B31 /* NorthwakeSwitchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4BEDDB2CE61119949769EFD /* NorthwakeSwitchTests.swift */; };
+		27C49579C89F055E5816C091 /* RouteTargetPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3006E18144B25C5D5726679 /* RouteTargetPolicyTests.swift */; };
+		74A7E45252D593D9232EE60E /* SubscriptionRedirectStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F159B9A70F630DB9954257ED /* SubscriptionRedirectStoreTests.swift */; };
+		2A959068E19EF0C34FBE2865 /* SubscriptionRedirectTransportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08A1B199AE2F519853CB0993 /* SubscriptionRedirectTransportTests.swift */; };
 		6FB41C2BDE01E14DDB2B9CF3 /* UpdateIntegrityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2333AF5F9600B664F2D0009 /* UpdateIntegrityTests.swift */; };
 		710EEA5EE8919D6A3143438B /* VeilCoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADCBA1CE1F9B3681B3B458A1 /* VeilCoreTests.swift */; };
 		71651B49951948832295F372 /* CoreConfigGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04B001671A5E4D153FE2CDEE /* CoreConfigGuardTests.swift */; };
@@ -432,6 +439,13 @@
 		D5260BEA7CF6D7D1500B2252 /* ServerGroupsEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerGroupsEditor.swift; sourceTree = "<group>"; };
 		D52CD69C62A3604DCC40AA31 /* LocalizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationTests.swift; sourceTree = "<group>"; };
 		5F7A6B4EBA56611912261023 /* NorthwakeRecoveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NorthwakeRecoveryTests.swift; sourceTree = "<group>"; };
+		302B4B09DCC818A661A9D726 /* NorthwakeCoreProcessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NorthwakeCoreProcessTests.swift; sourceTree = "<group>"; };
+		642BBBA31208972F9538CBFD /* NorthwakeLoginTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NorthwakeLoginTests.swift; sourceTree = "<group>"; };
+		755FCFFF01A0AEFA51CD9DE8 /* NorthwakeSelectionUXTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NorthwakeSelectionUXTests.swift; sourceTree = "<group>"; };
+		F4BEDDB2CE61119949769EFD /* NorthwakeSwitchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NorthwakeSwitchTests.swift; sourceTree = "<group>"; };
+		B3006E18144B25C5D5726679 /* RouteTargetPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteTargetPolicyTests.swift; sourceTree = "<group>"; };
+		F159B9A70F630DB9954257ED /* SubscriptionRedirectStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionRedirectStoreTests.swift; sourceTree = "<group>"; };
+		08A1B199AE2F519853CB0993 /* SubscriptionRedirectTransportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionRedirectTransportTests.swift; sourceTree = "<group>"; };
 		D65B44C99FAE59EB4CF9239D /* WidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetBridge.swift; sourceTree = "<group>"; };
 		D70F593C262FC0F1E714C120 /* VeilWidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VeilWidgetViews.swift; sourceTree = "<group>"; };
 		D745D97508107D4A62643985 /* GlassModifiers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassModifiers.swift; sourceTree = "<group>"; };
@@ -794,6 +808,13 @@
 				7CA1E67CDC4C91A5C0BD185C /* KeychainVaultTests.swift */,
 				D52CD69C62A3604DCC40AA31 /* LocalizationTests.swift */,
 				5F7A6B4EBA56611912261023 /* NorthwakeRecoveryTests.swift */,
+				302B4B09DCC818A661A9D726 /* NorthwakeCoreProcessTests.swift */,
+				642BBBA31208972F9538CBFD /* NorthwakeLoginTests.swift */,
+				755FCFFF01A0AEFA51CD9DE8 /* NorthwakeSelectionUXTests.swift */,
+				F4BEDDB2CE61119949769EFD /* NorthwakeSwitchTests.swift */,
+				B3006E18144B25C5D5726679 /* RouteTargetPolicyTests.swift */,
+				F159B9A70F630DB9954257ED /* SubscriptionRedirectStoreTests.swift */,
+				08A1B199AE2F519853CB0993 /* SubscriptionRedirectTransportTests.swift */,
 				2C10CEF1B65BFF4E3C04B2E7 /* LogFilterTests.swift */,
 				0CBB1D99D00FC1048E5E8328 /* MCPBridgeTests.swift */,
 				594EDD978DCBD567ECF7F36F /* MenuBarTests.swift */,
@@ -1158,6 +1179,13 @@
 				11AA8CE83B0C9EF6734AF118 /* KeychainVaultTests.swift in Sources */,
 				6F753A6E276B664DFF5380EB /* LocalizationTests.swift in Sources */,
 				16121BE436C00D8771D95019 /* NorthwakeRecoveryTests.swift in Sources */,
+				0C41E5DA8BAF76D61FA3A787 /* NorthwakeCoreProcessTests.swift in Sources */,
+				18433668693FEC8F77936D09 /* NorthwakeLoginTests.swift in Sources */,
+				EA2A81D24F26FBD68D2E2E3E /* NorthwakeSelectionUXTests.swift in Sources */,
+				5F0406145DB56829AC3C5B31 /* NorthwakeSwitchTests.swift in Sources */,
+				27C49579C89F055E5816C091 /* RouteTargetPolicyTests.swift in Sources */,
+				74A7E45252D593D9232EE60E /* SubscriptionRedirectStoreTests.swift in Sources */,
+				2A959068E19EF0C34FBE2865 /* SubscriptionRedirectTransportTests.swift in Sources */,
 				512BC0F0BDFD75AEC2367408 /* LogFilterTests.swift in Sources */,
 				66FC84DE9E4713E69C782E77 /* MCPBridgeTests.swift in Sources */,
 				D542F8D3054E0E880126352A /* MenuBarTests.swift in Sources */,
