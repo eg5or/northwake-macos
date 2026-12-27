@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Build a synthetic window in a private directory and measure its own CPU use."""
 import argparse
+import json
+import math
 import os
 from pathlib import Path
 import platform
 import plistlib
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -141,13 +144,10 @@ def build(root, work, env):
     return binary, service.group(1)
 
 
-def benchmark(root, runs, work, *, build_only):
+def prepare(root, work):
     env = environment(work, "local.northwake.WindowBenchmark." + uuid.uuid4().hex)
     print("Compiling the offline window. This may take a few minutes.", flush=True)
     binary, helper = build(root, work, env)
-    if build_only:
-        print("Offline benchmark built and verified. The app was not launched. No CPU samples collected.")
-        return
     library = Path.home() / "Library"
     params = {
         "WORKSPACE": work, "HELPER": helper, "LIVE_KEYCHAINS": library / "Keychains",
@@ -158,23 +158,102 @@ def benchmark(root, runs, work, *, build_only):
     for key, value in params.items():
         args.extend(["-D", f"{key}={value}"])
     args.extend([binary, "-ApplePersistenceIgnoreState", "YES"])
+    return args, env, work
+
+
+def read_sample(text):
+    """Keep numeric observations only. Reject partial or inconsistent samples."""
+    status = "groups=2 nodes=196 connected=synthetic visible=15/15 rates=15 samplerLoops=1 valid=true"
+    lines = text.splitlines()
+    if lines.count(status) != 1:
+        raise ValueError("Invalid sample. Check that the entire test window stayed visible.")
+    index = lines.index(status)
+    if index + 3 != len(lines):
+        raise ValueError("Incomplete or unexpected measurement output.")
+    timing = re.fullmatch(r"wallSeconds=([0-9.]+) cpuSeconds=([0-9.]+) meanCPU=([0-9.]+)%", lines[index+1])
+    intervals = re.fullmatch(r"perSecond=([0-9.,]+)", lines[index+2])
+    if not timing or not intervals:
+        raise ValueError("Missing benchmark timings.")
+    wall, cpu, mean = map(float, timing.groups())
+    values = [float(v) for v in intervals[1].split(",")]
+    if (len(values) != 15 or not 14.95 <= wall <= 15.25
+            or not all(math.isfinite(v) for v in [mean, cpu, *values])
+            or not math.isclose(mean, 100 * cpu / wall, abs_tol=0.001, rel_tol=0.00001)):
+        raise ValueError("Unexpected sample duration, CPU time or interval count.")
+    return {"wallSeconds": wall, "cpuSeconds": cpu, "meanCPU": mean, "perSecond": values}
+
+
+def schedule(runs, compare):
+    for i in range(runs):
+        if not compare:
+            yield "candidate"
+        elif i % 2:
+            yield from ("candidate", "baseline")
+        else:
+            yield from ("baseline", "candidate")
+
+
+def measure(prepared, runs):
     print("Build complete. Waiting 5 seconds before opening the test panel.", flush=True)
     time.sleep(5)
-    for i in range(runs):
-        print(f"Run {i + 1}/{runs}", flush=True)
-        subprocess.run(args, cwd=work, env=env, check=True, timeout=40)
+    order = list(schedule(runs, "baseline" in prepared))
+    samples = []
+    for i, label in enumerate(order, 1):
+        args, env, work = prepared[label]
+        print(f"Run {i}/{len(order)} ({label})", flush=True)
+        result = subprocess.run(args, cwd=work, env=env, timeout=40, stdout=subprocess.PIPE,
+                                text=True, encoding="utf-8")
+        print(result.stdout, end="", flush=True)
+        result.check_returncode()
+        samples.append({"source": label, **read_sample(result.stdout)})
+    medians = {}
+    for label in prepared:
+        values = [s["meanCPU"] for s in samples if s["source"] == label]
+        medians[label] = round(statistics.median(values), 4)
+        print(f"{label} medianCPU={medians[label]:.4f}% (n={len(values)})")
+    return {"format": 1, "unit": "percent of one logical CPU", "samples": samples,
+            "medianCPU": medians}
+
+
+def benchmark(root, runs, work, *, build_only, baseline=None, report=None):
+    roots = {"candidate": root} if baseline is None else {"baseline": baseline, "candidate": root}
+    prepared = {}
+    for label, checkout in roots.items():
+        folder = work / label
+        folder.mkdir(mode=0o700)
+        print(f"Preparing {label}", flush=True)
+        prepared[label] = prepare(checkout, folder)
+    if build_only:
+        print("Offline build verified. No app launched or CPU samples collected.")
+        return
+    data = measure(prepared, runs)
+    if report is not None:
+        # Never overwrite existing files or store compiler output, paths or environment data.
+        with report.open("x", encoding="utf-8") as file:
+            json.dump(data, file, allow_nan=False, indent=2)
+            file.write("\n")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-root", type=Path, default=HERE.parent.parent,
                         help="Root of a trusted local macOS checkout to compile")
+    parser.add_argument("--baseline-root", type=Path,
+                        help="Also compile a second checkout and alternate run order between pairs")
+    parser.add_argument("--report", type=Path,
+                        help="Create a new JSON file with validated samples and median CPU use")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--build-only", action="store_true",
                       help="Compile and verify the temporary app without opening a window")
     mode.add_argument("--runs", type=int, default=1, choices=range(1, 6),
-                      help="Number of windows to measure sequentially after one build")
+                      help="Number of samples for each checkout")
     args = parser.parse_args()
+    if args.baseline_root and args.source_root.resolve() == args.baseline_root.resolve():
+        parser.error("Choose different directories for baseline and candidate.")
+    if args.build_only and args.report:
+        parser.error("--report requires a measurement.")
+    if args.report and (args.report.exists() or args.report.is_symlink() or not args.report.parent.is_dir()):
+        parser.error("--report needs a new file in an existing directory.")
     if sys.platform != "darwin":
         parser.error("The benchmark requires macOS.")
     if not args.build_only and not os.access(SANDBOX, os.X_OK):
@@ -184,7 +263,8 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="window-bench-") as work:
             benchmark(args.source_root.resolve(), args.runs, Path(work).resolve(),
-                      build_only=args.build_only)
+                      build_only=args.build_only, report=args.report,
+                      baseline=args.baseline_root.resolve() if args.baseline_root else None)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         if isinstance(error, subprocess.CalledProcessError):
             print(f"{Path(error.cmd[0]).name} exited with status {error.returncode}", file=sys.stderr)

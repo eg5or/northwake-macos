@@ -34,7 +34,7 @@ The Copy buttons for logs and diagnostics mask common addresses, links and crede
 
 ## A quieter window
 
-[Open-window measurements](PERFORMANCE.md) for 0.1.0 and 0.1.1 on an M3 Pro averaged 31.06% of one core before and 1.46% after the changes, using simulated traffic. Live speed labels still refresh. To test latency automatically, enable **Test servers when the list opens** under **Settings → Northwake**. You can also run a test manually.
+In [four 15-second runs per version](PERFORMANCE.md) on an M3 Pro, the open window used a median of **33.59%** of one core in 0.1.0 and **1.87%** in 0.1.4. The test used 196 synthetic servers and excluded the VPN engine and WindowServer. Live speed labels still refresh. To test latency automatically, enable **Test servers when the list opens** under **Settings → Northwake**. You can also run a test manually.
 
 At login Northwake waits up to two minutes for a network path. A manual connection, disconnect or change of target cancels the pending attempt. You can also cancel the wait from the menu bar or widget. If the startup server is missing, choose a new one in settings.
 

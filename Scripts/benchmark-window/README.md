@@ -22,14 +22,21 @@ Measurement requires a logged-in macOS desktop and the system `sandbox-exec` too
 python3 -I Scripts/benchmark-window/run.py
 ```
 
-For a comparison, use the same runner for both local checkouts. Point `--source-root` at each checkout containing `Sources/Veil`. The older checkout can predate the benchmark itself.
+## Compare two revisions
+
+Use the runner from a checkout that supports both revisions. The older directory can predate the benchmark itself. In this example the current checkout provides the candidate and the other checkout provides the baseline.
 
 ```sh
-python3 -I Scripts/benchmark-window/run.py --source-root ../before --runs 3
-python3 -I Scripts/benchmark-window/run.py --source-root ../after --runs 3
+python3 -I Scripts/benchmark-window/run.py --baseline-root ../before --runs 4 --report window.json
 ```
 
-Each command compiles once, waits five seconds and runs one to five sequential samples. End other builds before measuring. Keep hardware, display scale and refresh rate, accessibility options, power mode and foreground workload consistent. For longer comparisons alternate the order of the checkouts. Record the revisions, toolchain, hardware, sample count, individual results and median. Use only samples marked `valid=true`.
+To name the candidate explicitly, add `--source-root ../after`. The two roots must be different. The runner compiles both targets before opening a panel. For four samples per revision the order is A, B, B, A, A, B, B, A, with A the baseline. This gives each version two first and two second positions. Eight panels take about 2½ minutes after compilation. A single checkout can also produce a report.
+
+- Choose one to five runs **per checkout**. An even number balances the order. The runner waits five seconds after compilation before the first sample.
+- End other builds before measuring. Keep hardware, display scale and refresh rate, accessibility options, power mode and foreground workload consistent.
+- The runner prints the median of the per-run means for each checkout. Keep the sample count and individual means with your comparison. Record the two revisions and toolchain separately.
+- The optional JSON report contains timing, CPU values, sample order and medians. It omits paths, machine names, source identifiers, the environment and compiler output. If a sample is invalid the runner stops without writing a report. An existing report is never overwritten.
+- To test the parser, ordering and file handling alone, run `python3 -I Scripts/benchmark-window/test_runner.py`. These checks need no compiler, desktop session or VPN.
 
 ## Measurement
 
