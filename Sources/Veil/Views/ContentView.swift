@@ -84,13 +84,13 @@ struct ContentView: View {
         let rows = sections.flatMap { $0.isCollapsed ? [] : $0.groups + $0.servers }
         guard !rows.isEmpty else { return }
         let index: Int
-        if let current = rows.firstIndex(where: { $0.id == store.selectedServerID }) {
+        if let current = rows.firstIndex(where: { $0.id == store.highlightedServerID }) {
             index = min(max(current + delta, 0), rows.count - 1)
         } else {
             index = delta > 0 ? 0 : rows.count - 1
         }
         let target = rows[index].id
-        store.select(target)
+        store.highlight(target)
         keyboardScrollTargetID = target
     }
 
@@ -126,17 +126,19 @@ struct ContentView: View {
             if !ids.isEmpty && !searchFocused { actions.delete = { requestDeletion(ids) } }
             return actions
         }
-        guard let server = ServerListView.selectedRow(in: sections, id: store.selectedServerID) else {
+        guard let server = ServerListView.selectedRow(in: sections, id: store.highlightedServerID) else {
             return actions
         }
-        if connection.state != .connecting && (!connection.isConnected || connection.activeServerID != server.id) {
+        if ServerListView.canActivate(server.id, state: connection.state,
+                                      active: connection.activeServerID, pending: connection.pendingServerID) {
             actions.connect = {
                 // A refresh or keystroke can change the list while the menu is open.
-                guard !selectionMode, !presentingDialog, connection.state != .connecting,
-                      store.selectedServerID == server.id,
-                      let current = ServerListView.selectedRow(in: store.listSections(filter: listFilter),
-                                                               id: server.id) else { return }
-                connection.connect(to: current)
+                guard !selectionMode, !presentingDialog,
+                      ServerListView.canActivate(server.id, state: connection.state,
+                                                 active: connection.activeServerID, pending: connection.pendingServerID),
+                      let current = ServerListView.connectionTarget(server.id, in: store.listSections(filter: listFilter),
+                                                                    store: store) else { return }
+                connection.connectAndRemember(to: current)
             }
         }
         // Group rows can connect, but never expose a member's link or edit it.

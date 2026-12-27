@@ -59,8 +59,10 @@ final class WidgetBridge {
             _ = connection.pendingStartupAttempt
             _ = connection.connectionAttempt
             _ = connection.activeServerID
+            _ = connection.pendingServerID
             _ = connection.activeServerName
             _ = connection.mode
+            _ = connection.activeMode
             _ = connection.connectedSince
             _ = store.selectedServerID
             _ = store.subscriptions
@@ -119,7 +121,16 @@ final class WidgetBridge {
         if connection.waitingForAutoConnect {
             return NorthwakeStartup.capture(store, connection).targetID
         }
-        return connection.activeServerID ?? store.selectedServerID
+        return Self.displayedID(state: connection.state, active: connection.activeServerID,
+                                pending: connection.pendingServerID, selected: store.selectedServerID)
+    }
+
+    static func displayedID(state: ConnectionState, active: UUID?, pending: UUID?, selected: UUID?) -> UUID? {
+        switch state {
+        case .connected: return active
+        case .connecting: return pending
+        case .disconnected, .failed: return selected
+        }
     }
 
     private func buildSnapshot(store: ServerStore,
@@ -128,7 +139,7 @@ final class WidgetBridge {
         let activeID = displayedID(in: store, connection: connection)
         let all = routableServers(in: store)
 
-        let activeServer = store.server(withID: activeID)
+        let activeServer = connection.isConnected ? connection.activeServer : store.server(withID: activeID)
         let activeResolvedID = activeServer?.id
         let activePing: Int? = activeResolvedID.flatMap { pinger.latency(for: $0) ?? nil }
         let (activeFlag, activeDisplayName) = activeServer.map { splitFlagAndName($0, store: store) }
@@ -157,7 +168,7 @@ final class WidgetBridge {
             )
         }
 
-        let modeLabel = (connection.isConnected ? connection.mode : store.settings.mode) == .tun
+        let modeLabel = (connection.isConnected ? connection.activeMode : store.settings.mode) == .tun
             ? "TUN" : "Proxy"
 
         return WidgetSnapshot(
@@ -242,11 +253,9 @@ final class WidgetBridge {
             if connection.modeLocked { connection.disconnect() }
         } else if let server = Self.commandTarget(requestedID: cmd.serverID, displayedID: targetID,
                                                   resolve: { store.server(withID: $0) }) {
-            store.select(server.id)
-            connection.connect(to: server)
+            connection.connectAndRemember(to: server)
         }
-        // The widget may have optimistically shown a connection for a removed
-        // server. Replace that snapshot even if nothing changed in the app.
+        // Replace a stale snapshot even when its requested server no longer exists.
         lastPublished = nil
         publishNow()
     }

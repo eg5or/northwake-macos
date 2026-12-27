@@ -7,6 +7,22 @@ import SwiftUI
 /// feeds the keyboard navigation order in `ContentView`, so the two cannot
 /// disagree about what is on screen.
 struct ServerListView: View {
+    /// While A → B is in flight, Return on A is a new request to stay on A.
+    static func canActivate(_ id: UUID, state: ConnectionState, active: UUID?, pending: UUID?) -> Bool {
+        switch state {
+        case .connecting: return false
+        case .connected: return id != (pending ?? active)
+        case .disconnected, .failed: return true
+        }
+    }
+
+    /// List rows can carry a display-name override. Validate visibility and
+    /// focus again, then hand the original configuration to the transport.
+    static func connectionTarget(_ id: UUID, in sections: [ListSection], store: ServerStore) -> ProxyConfig? {
+        guard store.highlightedServerID == id, selectedRow(in: sections, id: id) != nil else { return nil }
+        return store.server(withID: id)
+    }
+
     /// A remembered selection may be filtered out or inside a collapsed section.
     static func selectedRow(in sections: [ListSection], id: UUID?) -> ProxyConfig? {
         guard let id else { return nil }
@@ -179,7 +195,7 @@ struct ListSectionView: View {
 
     private func groupRow(_ group: ProxyConfig) -> some View {
         ServerRow(server: group,
-                  isSelected: store.selectedServerID == group.id,
+                  isSelected: store.highlightedServerID == group.id,
                   isActive: connection.activeServerID == group.id,
                   latency: nil,
                   isTesting: false)
@@ -188,7 +204,7 @@ struct ListSectionView: View {
             .onTapGesture { if !selectionMode { handleTap(group) } }
             .contextMenu {
                 Button(connection.isConnected ? loc("Switch here") : loc("Connect")) {
-                    store.select(group.id); connection.connect(to: group)
+                    connectRow(group.id)
                 }
                 // A group has no latency of its own: it is whichever member the
                 // core finds quickest, so the useful measurement is theirs.
@@ -206,8 +222,10 @@ struct ListSectionView: View {
                         // By value: reading the row's own binding inside the
                         // removal traps with an exclusivity conflict.
                         let id = group.id
+                        guard !connection.protectedServerIDs.contains(id) else { return }
                         store.removeGroup(id: id)
                     }
+                    .disabled(connection.protectedServerIDs.contains(group.id))
                 }
             }
     }
@@ -245,7 +263,7 @@ struct ListSectionView: View {
                 }
             }
             ServerRow(server: server,
-                      isSelected: store.selectedServerID == server.id,
+                      isSelected: store.highlightedServerID == server.id,
                       isActive: isActive,
                       latency: pinger.latency(for: server.id),
                       isTesting: pinger.isTesting(server.id),
@@ -318,7 +336,7 @@ struct ListSectionView: View {
     private func rowMenu(_ server: ProxyConfig, isLocked: Bool,
                          annotation: NodeAnnotation) -> some View {
         Button(connection.isConnected ? loc("Switch here") : loc("Connect")) {
-            store.select(server.id); connection.connect(to: server)
+            connectRow(server.id)
         }
         if server.hasProbeTarget {
             Button(loc("Test ping")) { pinger.test([server], tunActive: tunActive) }
@@ -419,11 +437,23 @@ struct ListSectionView: View {
         }
     }
 
-    /// Disconnected: tap = select only. Connected: tap = switch immediately.
+    /// A menu may outlive the row's configuration or even its subscription.
+    private func connectRow(_ id: UUID) {
+        guard let current = store.server(withID: id) else { return }
+        store.highlight(id)
+        connection.connectAndRemember(to: current)
+    }
+
     private func handleTap(_ server: ProxyConfig) {
-        store.select(server.id)
-        if connection.isConnected {
-            connection.connect(to: server)
+        switch connection.state {
+        case .connected:
+            connectRow(server.id)
+        case .connecting:
+            store.highlight(server.id)
+        case .disconnected, .failed:
+            guard store.server(withID: server.id) != nil else { return }
+            connection.cancelAutoConnect(attempt: connection.connectionAttempt)
+            store.select(server.id)
         }
     }
 }

@@ -17,7 +17,11 @@ final class ServerStore {
         }
     }
     @ObservationIgnored private var cachedFilters: FilterOptions?
-    var selectedServerID: UUID?
+    /// The offline choice or the last confirmed connection. Launch, the menu
+    /// bar and the widget must never follow a key press in the server list.
+    private(set) var selectedServerID: UUID?
+    private var listCursorID: UUID?
+    var highlightedServerID: UUID? { listCursorID ?? selectedServerID }
     #if os(macOS)
     /// One-shot navigation from a command, including an already visible window.
     enum SettingsDestination { case general, tunnel, rules, groups }
@@ -472,7 +476,16 @@ final class ServerStore {
         save()
     }
 
+    /// Transient focus for list commands. Never schedule a save for navigation.
+    func highlight(_ serverID: UUID) {
+        listCursorID = serverID
+    }
+
     func select(_ serverID: UUID) {
+        // A refresh can remove a node or empty a group during a switch.
+        guard server(withID: serverID) != nil else { return }
+        listCursorID = nil
+        guard selectedServerID != serverID || settings.lastSelectedServerID != serverID else { return }
         selectedServerID = serverID
         settings.lastSelectedServerID = serverID
         save()
@@ -714,6 +727,7 @@ final class ServerStore {
 
     func save() {
         refreshAutoGroups()
+        if let listCursorID, server(withID: listCursorID) == nil { self.listCursorID = nil }
         // Subscription URLs are bearer credentials: the Keychain holds them,
         // `store.json` only records that it did. A build where the Keychain is
         // unavailable keeps the URL in the (0600) file rather than losing it.

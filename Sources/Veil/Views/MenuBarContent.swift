@@ -77,6 +77,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
                 status = loc("Connecting…")
             }
             menu.addItem(NSMenuItem(title: status, action: nil, keyEquivalent: ""))
+            if let name = connection.pendingServerName {
+                let title = connection.isConnected ? loc.northwake("Switching to ", "Переключение на ") + name : name
+                menu.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: ""))
+            }
         } else if connection.waitingForAutoConnect {
             let attempt = connection.connectionAttempt
             menu.addItem(MenuBarActionItem(loc.northwake("Cancel auto-connect", "Отменить автоподключение")) {
@@ -91,7 +95,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             menu.addItem(MenuBarActionItem(loc("Connect")) {
                 guard connection.connectionAttempt == attempt, store.selectedServerID == id,
                       let current = store.server(withID: id) else { return }
-                connection.connect(to: current)
+                connection.connectAndRemember(to: current)
             })
             menu.addItem(NSMenuItem(title: selected.name, action: nil, keyEquivalent: ""))
         } else {
@@ -119,8 +123,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             guard let store, let connection else { return }
             connection.cancelAutoConnect(attempt: connection.connectionAttempt)
             guard let current = store.server(withID: id) else { return }
-            store.select(id)
-            connection.connect(to: current)
+            connection.connectAndRemember(to: current)
         }
 
         let ownGroups = store.settings.serverGroups.compactMap { store.representative(for: $0) }

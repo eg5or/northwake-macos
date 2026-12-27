@@ -35,7 +35,7 @@ struct ConnectionHeader: View {
     }
 
     var body: some View {
-        let selected = store.server(withID: store.selectedServerID)
+        let selected = store.server(withID: store.highlightedServerID)
         // The narrow window has no room for status, mode and button on one
         // line, so the controls drop to a row of their own.
         return VStack(alignment: .leading, spacing: 10) {
@@ -344,6 +344,12 @@ struct ConnectionHeader: View {
                 }
                 .font(.subheadline).foregroundStyle(.secondary)
                 .lineLimit(1)
+            } else if connection.state == .connecting {
+                if let name = connection.pendingServerName {
+                    Text(verbatim: name)
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             } else if let selected {
                 Text(selected.name)
                     .font(.subheadline).foregroundStyle(.secondary)
@@ -383,8 +389,9 @@ struct ConnectionHeader: View {
             withAnimation(.snappy(duration: 0.26)) {
                 if isActive {
                     connection.disconnect()
-                } else if let s = selected {
-                    connection.connect(to: s)
+                } else if let id = selected?.id, store.highlightedServerID == id,
+                          let current = store.server(withID: id) {
+                    connection.connectAndRemember(to: current)
                 }
             }
         } label: {
@@ -413,9 +420,7 @@ struct ConnectionHeader: View {
         if connection.isConnected || connection.state == .connecting {
             return loc("Disconnect")
         }
-        if case .failed = connection.state {
-            return loc("Retry")
-        }
+        // A failed switch can leave a different server selected.
         return loc("Connect")
     }
 
@@ -424,6 +429,9 @@ struct ConnectionHeader: View {
     private var statusLabel: String {
         if connection.degradedReason != nil {
             return loc("Proxy unavailable · Traffic may bypass Northwake")
+        }
+        if connection.isConnected, let name = connection.pendingServerName {
+            return loc.northwake("Switching to ", "Переключение на ") + name
         }
         switch connection.state {
         case .disconnected:  return loc("Disconnected")

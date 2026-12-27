@@ -2,18 +2,24 @@
 <h1 align="center">Northwake for Mac</h1>
 <p align="center"><a href="README.ru.md">Русский</a> · <a href="https://github.com/eg5or/northwake-macos/releases">Mac builds</a> · <a href="https://github.com/eg5or/northwake-ios">iPhone and iPad</a> · <a href="https://github.com/eg5or/northwake-android">Android and TV</a></p>
 
-**0.1.3 developer preview** · macOS 14+ · SwiftUI · Rust · [AGPL-3.0](LICENSE)
+**0.1.4 developer preview** · macOS 14+ · SwiftUI · Rust · [AGPL-3.0](LICENSE)
 
 Northwake is a native VPN client for people who move between networks and leave a Mac asleep overnight. Bring your own provider. Import a whole subscription, choose an exit and decide whether the app should verify internet access after sleep. The repository and downloads contain no VPN service or provider credentials.
 
 ## Get started
 
-1. Choose the [preview](https://github.com/eg5or/northwake-macos/releases/tag/v0.1.3) matching your Mac. Builds are ad hoc signed, without Apple notarization. If macOS blocks a downloaded build, build from the published source in Xcode.
+1. Choose the [preview](https://github.com/eg5or/northwake-macos/releases/tag/v0.1.4) matching your Mac. Builds are ad hoc signed, without Apple notarization. If macOS blocks a downloaded build, build from the published source in Xcode.
 2. Open Northwake. Use **Add** to paste your provider's subscription URL. Never share a subscription URL in an issue. Select a server. Profiles can include VLESS, WebSocket, Reality and XHTTP, subject to engine and provider support.
 3. Disconnect other full-tunnel clients before connecting. **TUN** uses a privileged helper for system-wide routing and needs administrator approval. **System Proxy** applies to applications that respect macOS proxy settings. Do not rely on either mode as a kill switch.
 4. Under **Settings → Northwake**, choose whether to pin the selected server, start in the menu bar, pause live traffic counters or verify network access after wake. Enable login separately in General. With an unavailable pinned ID, the app leaves auto-connect paused.
 
 Northwake stores its profiles separately from Veil. It does not import your credentials automatically. It uses its own Keychain service, widget, URI scheme, helper and local control socket. Default local ports are 11808 (SOCKS) and 11809 (HTTP). It accepts pasted Veil subscription links and registers only the Northwake URL scheme.
+
+## Switching servers
+
+Use the arrow keys to browse without changing the saved server. Press Return to connect. When disconnected, clicking a row still selects it for later. During a live switch the app waits for the local routing core to confirm the new server. If you click several rows in quick succession, the last request takes priority. A pin for login stays independent of that choice.
+
+Try switching from A to B and back to A quickly. Check both the active server and the route to a test service you control. The local confirmation cannot verify the public exit or provider availability. If a change requires a full restart, traffic may be interrupted and you may need to reconnect manually.
 
 ## When a provider redirects an update
 
@@ -51,11 +57,12 @@ git clone https://github.com/eg5or/northwake-macos.git
 cd northwake-macos
 Scripts/fetch-veil-core.sh
 swift test --jobs 3
+python3 -I Scripts/benchmark-window/run.py --build-only
 Scripts/test-main-window.sh
 Scripts/package-app.sh
 ```
 
-For Intel cross-compilation on Apple Silicon use `TARGET_ARCH=x86_64 Scripts/fetch-veil-core.sh` followed by `Scripts/package-app.sh 0.1.3 x86_64`. Fetch your native core again before running local tests. The helper is pinned to the ad hoc build and may require reinstallation after updates.
+For Intel cross-compilation on Apple Silicon use `TARGET_ARCH=x86_64 Scripts/fetch-veil-core.sh` followed by `Scripts/package-app.sh 0.1.4 x86_64`. Fetch your native core again before running local tests. The helper is pinned to the ad hoc build and may require reinstallation after updates.
 
 Tests cover subscription parsing, mocked wake events and network loss, cancellation, local engine configuration, selector switching and privacy regressions. Real sleep, carrier behavior, provider compatibility and energy use require testing on the target hardware. This preview has no independent security audit.
 

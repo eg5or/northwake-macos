@@ -11,10 +11,9 @@ struct RouteChainCard: View {
     let onEdit: () -> Void
 
     private var targetServer: ProxyConfig? {
-        if connection.isConnected, let id = connection.activeServerID {
-            return store.server(withID: id) ?? store.server(withID: store.selectedServerID)
-        }
-        return store.server(withID: store.selectedServerID)
+        if connection.isConnected { return store.server(withID: connection.activeServerID) }
+        if connection.state == .connecting { return store.server(withID: connection.pendingServerID) }
+        return store.server(withID: store.highlightedServerID)
     }
 
     private var entryServer: ProxyConfig? {
@@ -376,7 +375,7 @@ struct RouteChainSheet: View {
         .frame(width: 470)
         .onAppear {
             entryID = store.settings.chainEntryServerID
-            exitID = store.selectedServerID ?? connection.activeServerID
+            exitID = connection.activeServerID ?? connection.pendingServerID ?? store.highlightedServerID
             yggEnabled = store.settings.yggdrasil.enabled
             yggPeersText = store.settings.yggdrasil.peers.joined(separator: "\n")
             yggUseChainEntry = store.settings.yggdrasil.useChainEntry
@@ -395,15 +394,15 @@ struct RouteChainSheet: View {
         let dialChanged = oldEntry != entryID || oldYgg != store.settings.yggdrasil
         pinger.dialContext = VeilCoreProfileBuilder.dialContext(settings: store.settings, allServers: store.allServers)
 
-        if let exitID, exitID != store.selectedServerID {
-            store.select(exitID)
-        }
         if reconnect && connection.isConnected {
             if let target = exitID.flatMap({ store.server(withID: $0) }) {
-                connection.connect(to: target)
+                connection.connectAndRemember(to: target)
             } else if dialChanged {
                 connection.reconnectForRoutingChange()
             }
+        } else if let exitID, connection.state != .connecting, connection.pendingServerID == nil {
+            // Offline Apply or an explicit choice for later via Advanced.
+            store.select(exitID)
         }
         if dialChanged {
             pinger.clear()

@@ -30,13 +30,26 @@ import VeilHelperKit
 final class ConnectionManager {
     private(set) var state: ConnectionState = .disconnected
     private(set) var activeServerID: UUID?
-    private var switchingServerID: UUID?
+    private var pendingServer: ProxyConfig?
+    var pendingServerID: UUID? { pendingServer?.id }
+    var pendingServerName: String? { pendingServer?.name }
+    @ObservationIgnored private var rememberPendingServer = false
+    @ObservationIgnored private var selectorTask: Task<Void, Never>?
+    private var selectorInFlight: UUID?
+
+    // Inject only the loopback exchange. Tests exercise the actual scheduling,
+    // validation, confirmation and persistence paths without a live core.
+    @ObservationIgnored var moveSelector: @MainActor (ControlAPIClient, String) async throws -> String = { client, tag in
+        try await client.select(tag, in: ProfileTags.defaultSelector)
+        return try await client.selected(in: ProfileTags.defaultSelector)
+    }
+    @ObservationIgnored var locateCore: () -> URL? = { CoreBinary.locate("veil-core") }
 
     /// During a switch the current and destination servers are both in use.
     /// A selector group can send traffic to any one of its members.
     var protectedServerIDs: Set<UUID> {
         guard modeLocked else { return [] }
-        var ids = Set([activeServerID, activeServer?.id, switchingServerID, settings.chainEntryServerID].compactMap { $0 })
+        var ids = Set([activeServerID, pendingServerID, selectorInFlight, settings.chainEntryServerID].compactMap { $0 })
         for group in settings.serverGroups + subscriptionGroups where ids.contains(group.id) {
             ids.formUnion(group.memberIDs)
         }
@@ -110,6 +123,8 @@ final class ConnectionManager {
         /// or a clear while disconnected may still have the older daemon.
         let snapshot: @Sendable (_ checkVersion: Bool) -> CoreLogSnapshot?
 
+        var confirmStart: (@Sendable (ControlAPIClient, String) async -> Bool)? = nil
+
         static let live = Self(
             start: { data, reusing in
                 if reusing {
@@ -122,12 +137,14 @@ final class ConnectionManager {
             snapshot: { checkVersion in
                 guard !checkVersion || PrivilegedHelper.isReady else { return nil }
                 return PrivilegedHelper.coreLogSnapshot()
-            }
+            },
+            confirmStart: { client, tag in await client.confirmsStart(tag) }
         )
     }
 
     let nativeCore: NativeCore
     private let localCore = CoreProcess()
+    @ObservationIgnored private var startCheck: Task<Void, Never>?
     var activeMode: TunnelMode = .systemProxy
     private var transportStarted = false
     var connectionAttempt = UUID()
@@ -138,7 +155,7 @@ final class ConnectionManager {
     /// Token the local control API is protected with. Random per launch: it is
     /// never persisted, and nothing outside this process needs it to survive a
     /// restart.
-    private let controlSecret = UUID().uuidString
+    private var controlSecret = UUID().uuidString
     /// Held while a connection is up so App Nap leaves the app — and the cores
     /// it runs as children — alone once the window is closed to the menu bar.
     /// A napped app's timers and pipes are throttled, and with them the
@@ -172,7 +189,7 @@ final class ConnectionManager {
 
     var tunnelReadyForProbe: Bool {
         tunActive && mode == .tun && isNetworkSatisfied && !isSleeping
-            && !isReconnecting && switchingServerID == nil && activeServer != nil
+            && !isReconnecting && pendingServerID == nil && activeServer != nil
             && (store?.settings.mode ?? mode) == .tun
     }
 
@@ -186,6 +203,26 @@ final class ConnectionManager {
     // or group members. Keep a copy-on-write snapshot of the installed graph.
     @ObservationIgnored private var installedServers: [ProxyConfig] = []
     @ObservationIgnored private var installedGroups: [ServerGroup] = []
+    /// Settings outside RoutingFingerprint can also change the core's graph
+    /// or its listeners. A selector PUT cannot apply any of these.
+    private struct RuntimeOptions: Equatable {
+        let socks, http, mtu: Int
+        let controlPort: Int?
+        let strategy: BalancerStrategy
+        let logLevel: LogLevel
+        let communityRules: [RoutingRule]
+
+        init(_ settings: AppSettings, _ ports: InboundPorts) {
+            socks = ports.socks
+            http = ports.http
+            mtu = settings.tunnelMTU
+            controlPort = settings.clashAPIEnabled ? settings.controlAPIPort : nil
+            strategy = settings.balancerStrategy
+            logLevel = settings.logLevel
+            communityRules = CommunityListManager.rules(for: settings)
+        }
+    }
+    @ObservationIgnored private var installedOptions: RuntimeOptions?
     /// Loopback port of the running core's control API, or nil when no profile
     /// is up.
     private var activeControlPort: Int?
@@ -227,7 +264,7 @@ final class ConnectionManager {
             Task { @MainActor in
                 guard let self, self.localProcessAttempt == attempt,
                       self.state == .connected || self.state == .connecting else { return }
-                if self.autoReconnect, self.activeServer != nil {
+                if self.isConnected, self.autoReconnect, self.activeServer != nil {
                     self.logEvent(.warn, component: .core, "core exited — reconnecting",
                                   fields: [("code", String(code))], attempt: attempt)
                     self.reconnect()
@@ -326,93 +363,174 @@ final class ConnectionManager {
         return appliedRouting != settings.routingFingerprint
     }
 
-    /// Reuse the running selector when the target and routing are unchanged.
+    /// Recovery must never rewrite the user's remembered server.
     func connect(to server: ProxyConfig, forceTransportRefresh: Bool = false) {
+        _ = beginConnect(to: server, forceTransportRefresh: forceTransportRefresh, remember: false)
+    }
+
+    /// True means accepted. Only a confirmed start or selector read-back
+    /// commits a new selection. The separate login pin is never changed.
+    @discardableResult
+    func connectAndRemember(to server: ProxyConfig) -> Bool {
+        beginConnect(to: server, forceTransportRefresh: false, remember: true)
+    }
+
+    private func beginConnect(to server: ProxyConfig, forceTransportRefresh: Bool, remember: Bool) -> Bool {
         pendingStartupAttempt = nil
-        // A refresh may have deleted a rule target even when the routing
-        // fingerprint is unchanged. Check before invalidating a live attempt.
         var candidate = store?.settings ?? settings
         candidate.serverGroups.append(contentsOf: store?.declaredGroups ?? subscriptionGroups)
         do {
+            if remember, let store, store.server(withID: server.id) != server {
+                throw VeilCoreProfileBuilder.RouteTargetError.missingServer
+            }
             try VeilCoreProfileBuilder.validateRouteTargets(
                 allServers: store?.allServers ?? allServers, settings: candidate)
         } catch {
             rejectConfiguration(error)
-            return
+            return false
         }
-        configurationIssue = nil
-        if wakeCheckStatus != .reconnecting || !isReconnecting {
-            cancelWakeCheck()
-        }
-        connectionAttempt = UUID()
-        switchingServerID = nil
         if let store { applyStore(store) }
-        let routingUnchanged = appliedRouting == settings.routingFingerprint
-        if !isReconnecting, !forceTransportRefresh, routingUnchanged, canSelectInsteadOfRestart(server) {
+        if !isReconnecting, !forceTransportRefresh, canSelectInsteadOfRestart(server) {
+            accept(server, remember: remember)
             if networkRecoveryTask != nil {
                 networkRecoveryTask?.cancel()
                 networkRecoveryTask = nil
                 scheduleNetworkRefresh()
             }
-            selectInsteadOfRestart(server)
-            return
+            selectInsteadOfRestart()
+            return true
         }
-        restartConnect(to: server, forceTransportRefresh: forceTransportRefresh)
+        return connectWithProfile(to: server, forceTransportRefresh: forceTransportRefresh, remember: remember)
     }
 
-    private func restartConnect(to server: ProxyConfig, forceTransportRefresh: Bool = false) {
-        connectWithProfile(to: server, forceTransportRefresh: forceTransportRefresh)
+    private func accept(_ server: ProxyConfig, remember: Bool) {
+        configurationIssue = nil
+        if wakeCheckStatus != .reconnecting || !isReconnecting { cancelWakeCheck() }
+        connectionAttempt = UUID()
+        pendingServer = server
+        rememberPendingServer = remember
+    }
+
+    private func markActive(_ server: ProxyConfig) {
+        activeServer = server
+        activeServerID = server.id
+        activeServerName = server.name
+    }
+
+    private func confirm(_ server: ProxyConfig) {
+        let remember = rememberPendingServer
+        rememberPendingServer = false
+        pendingServer = nil
+        markActive(server)
+        // A refresh may have deleted or replaced this identity during startup.
+        if remember, let store, store.server(withID: server.id) == server {
+            store.select(server.id)
+        }
     }
 
     // MARK: - Switching by selection
 
-    /// True when the running core already carries `server` as a selector
-    /// member, so the switch is a `PUT /proxies/proxy`.
     private func canSelectInsteadOfRestart(_ server: ProxyConfig) -> Bool {
-        guard isConnected, activeMode == mode,
-              activeControlPort != nil else { return false }
-        guard activeSelectableTargets[server.id] != nil, installedServers == allServers,
+        guard isConnected, activeMode == mode, activeControlPort != nil,
+              appliedRouting == settings.routingFingerprint,
+              installedOptions == RuntimeOptions(settings, ports),
+              activeSelectableTargets[server.id] != nil, installedServers == allServers,
               installedGroups == subscriptionGroups else { return false }
         let installed = installedServers.first { $0.id == server.id } ?? activeServer
         return installed == server
     }
 
-    private func selectInsteadOfRestart(_ server: ProxyConfig) {
-        guard let port = activeControlPort,
-              let tag = activeSelectableTargets[server.id] else { return }
-        switchingServerID = server.id
-        let attempt = connectionAttempt
-        let client = ControlAPIClient(port: port, secret: controlSecret)
-        logEvent(.info, component: .connection, "switching server via selector", attempt: attempt)
-
-        Task { [weak self] in
-            do {
-                try await client.select(tag, in: ProfileTags.defaultSelector)
-                // Read it back: a selector that did not move would leave the
-                // user on the old server while the UI said otherwise.
-                let now = try await client.selected(in: ProfileTags.defaultSelector)
-                guard now == tag else { throw ControlAPIClient.Failure.malformedReply }
-                await MainActor.run {
-                    guard let self, self.connectionAttempt == attempt,
-                          self.state == .connected else { return }
-                    self.switchingServerID = nil
-                    self.activeServer = server
-                    self.activeServerID = server.id
-                    self.activeServerName = server.name
+    /// One writer per running core. A newer click replaces the queued target,
+    /// but cannot race a PUT already in flight. A fresh core gets a new secret.
+    private func selectInsteadOfRestart() {
+        guard selectorTask == nil, let client = controlClient else { return }
+        selectorTask = Task { [weak self] in
+            while let self, !Task.isCancelled, self.isConnected,
+                  let server = self.pendingServer, let tag = self.activeSelectableTargets[server.id] {
+                // A subscription or policy edit may have overtaken a queued
+                // request. Revalidate it before sending anything to the core.
+                if let store = self.store {
+                    self.applyStore(store)
+                    if store.server(withID: server.id) != server || !self.canSelectInsteadOfRestart(server) {
+                        let remember = self.rememberPendingServer
+                        self.clearPending()
+                        _ = self.beginConnect(to: server, forceTransportRefresh: false, remember: remember)
+                        return
+                    }
+                }
+                let attempt = self.connectionAttempt
+                self.selectorInFlight = server.id
+                self.logEvent(.info, component: .connection, "switching server via selector", attempt: attempt)
+                let selected = try? await self.moveSelector(client, tag)
+                guard !Task.isCancelled, self.isConnected else { return }
+                self.selectorInFlight = nil
+                // A failed exchange can include a late write. Replace that core
+                // before trying the latest request instead of issuing another PUT.
+                if selected == tag {
+                    if self.connectionAttempt != attempt {
+                        // B now carries traffic even if C is queued. Protect
+                        // it, without committing a superseded user choice.
+                        self.markActive(server)
+                        continue
+                    }
+                    self.selectorTask = nil
+                    self.confirm(server)
                     self.logEvent(.info, component: .connection, "switched server", attempt: attempt)
+                } else if let selected, let current = self.activeServerID,
+                          selected == self.activeSelectableTargets[current] {
+                    if self.connectionAttempt != attempt { continue }
+                    self.clearPending()
+                    let message = "The core kept the previous server."
+                    self.configurationIssue = self.loc?.northwake(message, "Ядро оставило прежний сервер.") ?? message
+                    self.logEvent(.warn, component: .connection, message, attempt: attempt)
+                } else {
+                    self.restartAfterUnconfirmedSelection()
                 }
-            } catch {
-                await MainActor.run {
-                    guard let self, self.connectionAttempt == attempt else { return }
-                    self.logEvent(.warn, component: .connection,
-                                  "selector switch failed — restarting core",
-                                  fields: [("error", error.localizedDescription)],
-                                  attempt: attempt)
-                    self.switchingServerID = nil
-                    self.restartConnect(to: server)
-                }
+                return
             }
         }
+    }
+
+    /// A recovery event during a switch must not silently revert the pending
+    /// request to the old active server. Restart with the latest requested ID.
+    func resumePendingSwitch() -> Bool {
+        guard isConnected, pendingServer != nil else { return false }
+        restartAfterUnconfirmedSelection()
+        return true
+    }
+
+    private func restartAfterUnconfirmedSelection() {
+        guard let latest = pendingServer else { return }
+        let remember = rememberPendingServer
+        logEvent(.warn, component: .connection, "unconfirmed switch — restarting core", attempt: connectionAttempt)
+        // Re-check the current graph before a cold retry. If even that is
+        // invalid, the old route is unknown and must not be reported as live.
+        if !beginConnect(to: latest, forceTransportRefresh: true, remember: remember), isConnected {
+            fail(configurationIssue ?? "The active route could not be verified.", stage: "selector")
+        }
+    }
+
+    private func clearPending() {
+        startCheck?.cancel()
+        startCheck = nil
+        selectorTask?.cancel()
+        selectorTask = nil
+        selectorInFlight = nil
+        pendingServer = nil
+        rememberPendingServer = false
+    }
+
+    private func clearActiveProfile() {
+        clearPending()
+        activeServer = nil
+        activeServerID = nil
+        activeServerName = ""
+        appliedRouting = nil
+        activeSelectableTargets = [:]
+        installedServers = []
+        installedGroups = []
+        installedOptions = nil
+        activeControlPort = nil
     }
 
     /// Re-reads the routing out of the store and relaunches the core with it.
@@ -481,8 +599,16 @@ final class ConnectionManager {
     /// In TUN mode `VeilHelper` runs `veil-core` as root so it can open `utun`
     /// and match process names via Darwin `libproc`. In system-proxy mode the
     /// same `veil-core` binary runs as the user behind local SOCKS/HTTP inbounds.
-    private func connectWithProfile(to server: ProxyConfig, forceTransportRefresh: Bool) {
+    private func connectWithProfile(to server: ProxyConfig, forceTransportRefresh: Bool, remember: Bool) -> Bool {
+        let binary = mode == .systemProxy ? locateCore() : nil
+        if mode == .systemProxy, binary == nil {
+            rejectConfiguration(CocoaError(.fileNoSuchFile))
+            return false
+        }
+        let keepTransport = isConnected && activeMode == mode && !forceTransportRefresh
+            && (mode == .tun || (installedOptions?.socks == ports.socks && installedOptions?.http == ports.http))
         let data: Data
+        let secret = UUID().uuidString
         do {
             let controlPort = settings.clashAPIEnabled
                 ? settings.controlAPIPort
@@ -501,36 +627,38 @@ final class ConnectionManager {
                 ports: ports,
                 includeTun: mode == .tun,
                 controlPort: controlPort,
-                controlSecret: controlSecret,
+                controlSecret: secret,
                 geoDir: GeoAssetManager.shared.directory.path)
+            clearPending()
+            accept(server, remember: remember)
+            controlSecret = secret
             activeControlPort = controlPort
+            installedOptions = RuntimeOptions(settings, ports)
             activeSelectableTargets = targets
             installedServers = allServers
             installedGroups = subscriptionGroups
             appliedRouting = settings.routingFingerprint
         } catch {
             rejectConfiguration(error)
-            return
+            return false
         }
-
-        let keepTransport = isConnected && activeMode == mode
-            && !forceTransportRefresh
 
         networkRecoveryTask?.cancel()
         networkRecoveryTask = nil
         stopWatchdog()
-        activeServer = server
+        activeServer = nil
+        activeServerID = nil
+        activeServerName = ""
         if !keepTransport { teardownTransport() }
         stopCoreLogPump()
         localProcessAttempt = nil
-        localCore.stop(wait: false)
+        let outgoing = localCore.beginStop()
 
         let attempt = connectionAttempt
         connectStarted = Date()
         state = .connecting
         degradedReason = nil
         if !isReconnecting { logs = ""; pendingLog = "" }
-        activeServerName = server.name
         logEvent(.info, component: .connection,
                  keepTransport ? "switching connection" : "starting connection",
                  fields: [("mode", mode.rawValue), ("core", "veil-core")],
@@ -549,20 +677,19 @@ final class ConnectionManager {
 
         switch mode {
         case .tun:
-            startProfileInHelper(data, serverID: server.id, reusing: keepTransport)
+            startProfileInHelper(data, serverID: server.id, reusing: keepTransport, outgoing: outgoing)
         case .systemProxy:
-            guard let binary = CoreBinary.locate("veil-core") else {
-                fail("veil-core binary not found. Run Scripts/build-veil-core.sh")
-                return
-            }
+            guard let binary else { return false } // checked before teardown
             startLocalCore(data, binary: binary, server: server, mode: .systemProxy,
-                           reusing: keepTransport)
+                           reusing: keepTransport, outgoing: outgoing)
         }
+        return true
     }
 
     /// Queue the request before returning to the caller so a subsequent
     /// disconnect queues teardown behind it.
-    private func startProfileInHelper(_ data: Data, serverID: UUID, reusing: Bool) {
+    private func startProfileInHelper(_ data: Data, serverID: UUID, reusing: Bool,
+                                      outgoing: CoreProcess.ExitWait?) {
         let attempt = connectionAttempt
         let core = nativeCore
         let generation = logClearGeneration
@@ -570,6 +697,7 @@ final class ConnectionManager {
         Self.enqueueTransport {
             let beforeStart = reusing ? nil : core.snapshot(false)?.cursor
             do {
+                guard outgoing?.waitForExit() ?? true else { throw CoreProcess.LaunchError.previousStillRunning }
                 try core.start(data, reusing)
                 return (Result<Void, Error>.success(()), beforeStart, Optional<CoreLogSnapshot>.none)
             } catch {
@@ -585,10 +713,21 @@ final class ConnectionManager {
                     // sessions so a fresh TUN connection only shows its own core output.
                     self.logCursor = beforeStart
                 }
-                self.finishConnect(serverID: serverID, mode: .tun)
-                self.logEvent(.info, component: .helper, "tunnel up (veil-core owns the interface)",
-                              attempt: attempt)
-                self.updateCoreLogPump()
+                self.startCheck = Task { [weak self] in
+                    guard let self, self.isConnecting(attempt), let port = self.activeControlPort else { return }
+                    let client = ControlAPIClient(port: port, secret: self.controlSecret)
+                    let matches = await core.confirmStart?(client, ProfileTags.server(serverID)) ?? true
+                    guard !Task.isCancelled, self.isConnecting(attempt) else { return }
+                    self.startCheck = nil
+                    guard matches else {
+                        self.fail("The tunnel did not confirm the requested server.", stage: "tun-health")
+                        return
+                    }
+                    self.finishConnect(serverID: serverID, mode: .tun)
+                    self.logEvent(.info, component: .helper, "tunnel up (veil-core owns the interface)",
+                                  attempt: attempt)
+                    self.updateCoreLogPump()
+                }
             case .failure(let error):
                 guard self.logClearGeneration == generation else {
                     // An error may itself contain lines from before Clear.
@@ -606,13 +745,17 @@ final class ConnectionManager {
 
     private func startLocalCore(_ data: Data, binary: URL,
                                 server: ProxyConfig, mode: TunnelMode,
-                                reusing: Bool) {
+                                reusing: Bool, outgoing: CoreProcess.ExitWait?) {
         let attempt = connectionAttempt
         let ports = ports
         // A teardown may still hold the ports. Wait off the main actor and
         // check that this attempt is still current before launching the core.
-        Self.enqueueTransport {} completion: { [weak self] _ in
+        Self.enqueueTransport { outgoing?.waitForExit() ?? true } completion: { [weak self] exited in
             guard let self, self.isConnecting(attempt) else { return }
+            guard exited else {
+                self.fail("Previous core did not stop in time.", stage: "core-stop")
+                return
+            }
             self.monitorLocalCoreExit(attempt: attempt)
             do {
                 try self.localCore.start(configData: data, binary: binary)
@@ -621,19 +764,12 @@ final class ConnectionManager {
                 return
             }
 
-            Task {
-                guard let port = self.activeControlPort else { return }
+            self.startCheck = Task { [weak self] in
+                guard let self, self.isConnecting(attempt), let port = self.activeControlPort else { return }
                 let client = ControlAPIClient(port: port, secret: self.controlSecret)
-                let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-                var ready = false
-                while self.isConnecting(attempt), self.localCore.isRunning, ContinuousClock.now < deadline {
-                    if let health = await client.health(), health.active == ProfileTags.server(server.id) {
-                        ready = true
-                        break
-                    }
-                    try? await Task.sleep(for: .milliseconds(40))
-                }
-                guard self.isConnecting(attempt), self.localCore.isRunning else { return }
+                let ready = await client.confirmsStart(ProfileTags.server(server.id))
+                guard !Task.isCancelled, self.isConnecting(attempt), self.localCore.isRunning else { return }
+                self.startCheck = nil
                 guard ready else {
                     self.localCore.stop()
                     self.fail("the core did not start listening", stage: "core-health")
@@ -712,7 +848,8 @@ final class ConnectionManager {
             connectStarted = nil
         }
         let wasReconnecting = isReconnecting
-        activeServerID = serverID
+        guard let server = pendingServer, server.id == serverID else { return }
+        confirm(server)
         activeMode = mode
         state = .connected
         if wakeCheckStatus == .reconnecting { wakeCheckStatus = .idle }
@@ -737,7 +874,6 @@ final class ConnectionManager {
         isReconnecting = false
         cancelWakeCheck()
         connectionAttempt = UUID()
-        switchingServerID = nil
         networkRecoveryTask?.cancel()
         networkRecoveryTask = nil
         lastNetwork = nil
@@ -745,17 +881,11 @@ final class ConnectionManager {
         let name = activeServerName
         stopWatchdog()
         stopCoreLogPump()
-        activeServer = nil
+        clearActiveProfile()
         teardownTransport()
         localProcessAttempt = nil
         localCore.stop()
         degradedReason = nil
-        activeServerID = nil
-        appliedRouting = nil
-        activeSelectableTargets = [:]
-        installedServers = []
-        installedGroups = []
-        activeControlPort = nil
         state = .disconnected
         stopUptime()
         logEvent(.info, component: .connection, "disconnected", attempt: connectionAttempt)
@@ -869,6 +999,12 @@ final class ConnectionManager {
         lastFailure = snapshot
         dismissedFailureID = nil
         degradedReason = nil
+        networkRecoveryTask?.cancel()
+        networkRecoveryTask = nil
+        stopWatchdog()
+        clearActiveProfile()
+        localProcessAttempt = nil
+        localCore.beginStop()
         teardownTransport()
         stopCoreLogPump()
         isReconnecting = false

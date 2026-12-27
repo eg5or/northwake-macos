@@ -112,6 +112,18 @@ struct ControlAPIClient: Sendable, Equatable {
         }
     }
 
+    /// Only loopback. A listening interface does not prove which profile
+    /// started. Retry while the control listener is coming up, fail a mismatch.
+    func confirmsStart(_ expected: String) async -> Bool {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while !Task.isCancelled, ContinuousClock.now < deadline {
+            if let reply = await health() { return reply.active == expected }
+            do { try await Task.sleep(for: .milliseconds(50)) }
+            catch { return false }
+        }
+        return false
+    }
+
     /// Queries `GET /health` for engine failure-window status and active socket counts.
     /// Returns `nil` when talking to an older core without `/health` or when unreachable.
     func health() async -> CoreHealth? {

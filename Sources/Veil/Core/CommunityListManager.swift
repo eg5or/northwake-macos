@@ -58,9 +58,23 @@ final class CommunityListManager {
     /// list sent a connection where, and turning a single list off does not
     /// force everything else to be rebuilt.
     nonisolated static func rules(for settings: AppSettings) -> [RoutingRule] {
+        #if DEBUG
+        if let fixtures = CacheOverride.fixtures { return expanded(settings, lookup: { fixtures[$0] }) }
+        #endif
+        return expanded(settings, lookup: snapshot.value(for:))
+    }
+
+    #if DEBUG
+    /// Test-only cache scoped to the task. No writes or shared cache mutations.
+    enum CacheOverride {
+        @TaskLocal static var fixtures: [String: Cached]?
+    }
+    #endif
+
+    private nonisolated static func expanded(_ settings: AppSettings, lookup: (String) -> Cached?) -> [RoutingRule] {
         settings.communityLists.compactMap { id in
             guard let list = CommunityListCatalog.list(id: id),
-                  let cached = snapshot.value(for: id),
+                  let cached = lookup(id),
                   !cached.isEmpty else { return nil }
             var rule = RoutingRule(name: list.title,
                                    target: settings.communityListTarget,
@@ -82,7 +96,7 @@ final class CommunityListManager {
             hash = (hash ^ UInt64(byte)) &* 0x100000001b3
         }
         let hex = String(format: "%016lx", hash)
-        return "\(hex.prefix(8))-\(hex.dropFirst(8).prefix(4))-4\(hex.dropFirst(12).prefix(3))-8000-\(hex)"
+        return "\(hex.prefix(8))-\(hex.dropFirst(8).prefix(4))-4\(hex.dropFirst(12).prefix(3))-8000-\(hex.suffix(12))"
     }
 
     // MARK: - Downloading

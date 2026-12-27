@@ -1,5 +1,12 @@
 # Northwake changelog
 
+## [0.1.4] — 2026-12-27
+
+- Confirm the active profile through the local core after startup and read back a live selector change. Serialize switch requests, keep the latest queued target, revalidate it before use and discard late replies after Stop.
+- Keep keyboard focus, the saved choice, the live server and the login pin separate. Make the app the only writer of widget state. Report pending server IDs and rejected profiles through the local control API.
+- Wait for a previous proxy process to release its listeners off the main thread. Rebuild when listener settings, MTU, cached community rules or the balancing policy change. Match downloaded domains and subnets independently.
+- Add a compile-only mode to the isolated window benchmark. It verifies the offline overlay without showing a window or measuring CPU.
+
 ## [0.1.3] — 2026-12-27
 
 - Wait for a physical interface after wake, recognize IPv6 primary interfaces and address changes, and coalesce repeated network notifications. Retry a failed local route refresh before restarting. Ignore stale probe results across a handoff.

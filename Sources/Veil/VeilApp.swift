@@ -280,9 +280,11 @@ struct VeilApp: App {
                 continue
             case .connect(let id):
                 if let server = store.server(withID: id) {
-                    store.select(id)
-                    connection.connect(to: server)
-                    if hidden { hiddenStartupAttempt = connection.connectionAttempt }
+                    let accepted = connection.connectAndRemember(to: server)
+                    if hidden {
+                        if accepted { hiddenStartupAttempt = connection.connectionAttempt }
+                        else { revealStartupFailure() }
+                    }
                     return
                 }
                 fallthrough

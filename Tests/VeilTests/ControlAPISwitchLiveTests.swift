@@ -40,6 +40,10 @@ final class ControlAPISwitchLiveTests: XCTestCase {
         let client = ControlAPIClient(port: api, secret: "test-secret")
         let before = try await waitForSelection(client)
         XCTAssertEqual(before, ProfileTags.server(parsed[0].id))
+        let confirmed = await client.confirmsStart(before)
+        let mismatched = await client.confirmsStart(ProfileTags.server(parsed[1].id))
+        XCTAssertTrue(confirmed)
+        XCTAssertFalse(mismatched)
 
         let target = ProfileTags.server(parsed[1].id)
         try await client.select(target, in: ProfileTags.defaultSelector)

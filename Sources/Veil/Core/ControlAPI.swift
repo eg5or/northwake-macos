@@ -60,6 +60,11 @@ struct ControlState: Codable {
     var nativeCore: Bool
     /// True when process rules can actually be enforced right now.
     var processRoutingAvailable: Bool
+    var pendingServerID: UUID? = nil
+}
+
+struct ControlProfileRejection: Error {
+    let message: String
 }
 
 struct ControlServerInfo: Codable {
@@ -241,7 +246,12 @@ struct ControlRouter {
                 }
                 do {
                     try backend.connect(serverID: id)
+                    if backend.state().pendingServerID == id {
+                        return .json(["ok": true, "pendingServerID": id.uuidString], status: 202)
+                    }
                     return .ok
+                } catch let rejection as ControlProfileRejection {
+                    return .error(rejection.message, status: 409)
                 } catch {
                     return .error(error.localizedDescription, status: 404)
                 }

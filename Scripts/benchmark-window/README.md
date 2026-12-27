@@ -2,11 +2,21 @@
 
 Measure how much CPU the macOS window uses while a synthetic connection is active and both speed labels change every second. The panel floats above other windows for about 19 seconds and ignores clicks. Keep it visible and stay on the same desktop until it closes.
 
-## Run
+## Check the build without opening a window
 
-Use a regular logged-in macOS desktop account, macOS 14 or newer, a Swift 6 Xcode toolchain compatible with this checkout, Python 3.9 or newer and the system `sandbox-exec` tool. The benchmark exits if the sandbox cannot be applied. No VPN subscription, app installation, signing identity, Rust binary or administrator access is required.
+Use macOS 14 or newer, Python 3.9 or newer and a Swift 6 Xcode toolchain compatible with the checkout. Run as a regular user. No VPN subscription, app installation, signing identity, Rust binary or administrator access is required.
 
-From a trusted Northwake macOS checkout, run one sample with the following command.
+From a trusted Northwake macOS checkout, check that the offline overlay still applies and builds.
+
+```sh
+python3 -I Scripts/benchmark-window/run.py --build-only
+```
+
+This compiles the same optimized fixture, applies an ad hoc signature and verifies it. The temporary app is removed without launching it. This mode works without a desktop session or `sandbox-exec`. It produces no CPU samples and does not check runtime sandbox behavior. Use `--source-root ../before` to check a different local source tree, including v0.1.0. Choose either `--build-only` or `--runs`.
+
+## Measure CPU
+
+Measurement requires a logged-in macOS desktop and the system `sandbox-exec` tool. The benchmark exits if it cannot apply the sandbox. To collect one sample, run the following command.
 
 ```sh
 python3 -I Scripts/benchmark-window/run.py
@@ -26,7 +36,7 @@ Each command compiles once, waits five seconds and runs one to five sequential s
 - The optimized Swift 6 test target hosts the real SwiftUI `ContentView` in a 940 × 700 point nonactivating AppKit panel. It uses Russian localization and a stable list of two synthetic subscriptions with 98 nodes each. The second node appears connected in TUN mode. Latencies are fixed.
 - The synthetic source calls `TrafficMonitor.apply` on absolute one-second deadlines. After about 3.5 seconds of warmup, the fixture measures 15 seconds with `ContinuousClock`.
 - `meanCPU` equals 100 times the change in user plus system CPU seconds from `getrusage(RUSAGE_SELF)`, divided by elapsed seconds. 100% corresponds to one logical CPU. `perSecond` gives the same calculation for individual intervals.
-- A valid result requires 15 visible-window checks, 15 updates, one sampler loop, unchanged node IDs, simulated TUN without a live control client, and an elapsed interval of 14.95 to 15.25 seconds. Visibility is sampled once per second. It does not guarantee every pixel was unobscured.
+- A valid result requires 15 visible-window checks, 15 updates, one sampler loop, unchanged node IDs, the same selected node, simulated TUN without a running core, network monitor, active probes or live control service, and an elapsed interval of 14.95 to 15.25 seconds. Visibility is sampled once per second. It does not guarantee every pixel was unobscured.
 - The test process exits automatically after measurement and has a 32-second internal watchdog. The runner limits each process to 40 seconds and the main Swift build to ten minutes. An invalid sample or failed command stops the run and returns a nonzero exit status.
 
 This isolates the window and its UI work. It excludes packet forwarding, real network probes, a live tunnel, background reconnection and the production app delegate. CPU time spent by WindowServer or a separate process is outside the measurement. The result cannot establish battery savings, total VPN cost or throughput.
@@ -35,6 +45,6 @@ This isolates the window and its UI work. It excludes packet forwarding, real ne
 
 The runner generates a temporary, ad hoc signed app with a unique bundle identifier and temporary home and data directories. It builds from local Swift sources and copies only a localization resource. It does not edit the checkout. The Python standard library removes the temporary directory on normal exit.
 
-The production entry point, Keychain implementation and privileged helper client are excluded. Test-only Swift extensions seed connection state and latency values without connecting. The store discards saves. The runner removes the opening probe and helper checks from a generated copy of `ContentView.swift` and substitutes the synthetic traffic task. The panel ignores input and never runs the ordinary app startup path. The sandbox blocks networking, child processes, access to the production helper and writes outside the temporary workspace except for the null device.
+The production entry point, Keychain implementation and privileged helper client are excluded. Test-only Swift extensions seed connection state and latency values without connecting. The store discards saves. The runner removes the opening probe and helper checks from a generated copy of `ContentView.swift` and substitutes the synthetic traffic task. The generated copies of `ConnectionManager` and `PingTester` abort with exit code 71 if a connection, latency test or country probe is requested. The wake probe and helper stubs also abort on unexpected transport requests. The fixture checks its connection state before presenting the panel and after the last timed interval. The panel ignores input and never runs the ordinary app startup path. The sandbox blocks networking, child processes, access to the production helper and writes outside the temporary workspace except for the null device.
 
-Use only source trees you trust. The compiler runs before the panel sandbox starts. If startup code changes, review the overlay and offline assumptions before updating the runner. An unexpected task structure stops the build. Do not start the generated app directly.
+Use only source trees you trust. The compiler runs before the panel sandbox starts. If startup code changes, review the overlay and offline assumptions before updating the runner. An unexpected startup task structure or a missing guarded method signature stops the build. Do not start the generated app directly.

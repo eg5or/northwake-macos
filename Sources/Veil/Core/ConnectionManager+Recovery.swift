@@ -197,7 +197,7 @@ extension ConnectionManager {
     /// transport or resetting the uptime clock. Used by the watchdog and by the
     /// localCore.onExit handler when the link dies unexpectedly.
     func reconnect(forceTransportRefresh: Bool = false) {
-        guard let server = activeServer else { return }
+        guard !resumePendingSwitch(), let server = activeServer else { return }
         isReconnecting = true
         connect(to: server, forceTransportRefresh: forceTransportRefresh)
     }

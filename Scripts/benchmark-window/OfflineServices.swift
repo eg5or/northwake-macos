@@ -1,6 +1,12 @@
 import Foundation
 import VeilHelperKit
 
+// This guard is injected into the generated manager and pinger sources.
+// Stop before any accidental connection or probe can start.
+enum OfflineIsolation {
+    static func reject() { _exit(71) }
+}
+
 // Replacements for Core/Keychain.swift and Core/PrivilegedHelper.swift.
 // No credential is retained. The synthetic store reads no existing file.
 enum Keychain {

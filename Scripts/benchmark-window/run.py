@@ -41,6 +41,32 @@ def overlay(source):
     return source
 
 
+def offline_hooks(source, signatures):
+    """Trap transport or probe calls in the temporary copy before any work."""
+    for signature in signatures:
+        if source.count(signature) != 1:
+            raise ValueError(f"Review offline guard for {signature!r} before running.")
+        source = source.replace(signature, signature + "\n        OfflineIsolation.reject()")
+    return source
+
+
+def offline_manager(source):
+    # Both connect and connectAndRemember go through beginConnect in newer
+    # checkouts. Guard the shared body, leaving the forwarding methods intact.
+    if re.search(r"\bfunc\s+(?:beginConnect|connectAndRemember)\s*\(", source):
+        bodies = re.findall(
+            r"private\s+func\s+beginConnect\s*\(\s*to\s+server:\s*ProxyConfig,\s*"
+            r"forceTransportRefresh:\s*Bool,\s*remember:\s*Bool\s*\)\s*->\s*Bool\s*\{",
+            source,
+        )
+        if len(bodies) != 1:
+            raise ValueError("Review the shared connection entry point before running.")
+        return offline_hooks(source, bodies)
+    return offline_hooks(source, (
+        "func connect(to server: ProxyConfig, forceTransportRefresh: Bool = false) {",
+    ))
+
+
 def environment(work, identifier):
     home = work / "home"
     for folder in ("home", "data", "temp", "cache"):
@@ -70,7 +96,12 @@ def build(root, work, env):
     # actual source files remain unmodified. Omit production entry and services.
     merged = [client / "Core/ConnectionManager.swift", client / "Core/PingTester.swift"]
     entry = work / "Entry.swift"
-    entry.write_text("\n".join(p.read_text() for p in [*merged, HERE / "WindowFixture.swift"]))
+    manager = offline_manager(merged[0].read_text())
+    pinger = offline_hooks(merged[1].read_text(), (
+        "func test(_ servers: [ProxyConfig], tunActive: Bool = false, timeout: TimeInterval = 3.0) {",
+        "apply: @escaping @MainActor ([UUID: String]) -> Void) {",
+    ))
+    entry.write_text("\n".join((manager, pinger, (HERE / "WindowFixture.swift").read_text())))
     omit = {*merged, client / "Entry.swift", client / "Views/ContentView.swift",
             client / "Core/Keychain.swift", client / "Core/PrivilegedHelper.swift"}
     files = sorted(set(client.rglob("*.swift")) - omit)
@@ -110,10 +141,13 @@ def build(root, work, env):
     return binary, service.group(1)
 
 
-def benchmark(root, runs, work):
+def benchmark(root, runs, work, *, build_only):
     env = environment(work, "local.northwake.WindowBenchmark." + uuid.uuid4().hex)
     print("Compiling the offline window. This may take a few minutes.", flush=True)
     binary, helper = build(root, work, env)
+    if build_only:
+        print("Offline benchmark built and verified. The app was not launched. No CPU samples collected.")
+        return
     library = Path.home() / "Library"
     params = {
         "WORKSPACE": work, "HELPER": helper, "LIVE_KEYCHAINS": library / "Keychains",
@@ -135,16 +169,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-root", type=Path, default=HERE.parent.parent,
                         help="Root of a trusted local macOS checkout to compile")
-    parser.add_argument("--runs", type=int, default=1, choices=range(1, 6),
-                        help="Number of windows to measure sequentially after one build")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--build-only", action="store_true",
+                      help="Compile and verify the temporary app without opening a window")
+    mode.add_argument("--runs", type=int, default=1, choices=range(1, 6),
+                      help="Number of windows to measure sequentially after one build")
     args = parser.parse_args()
-    if sys.platform != "darwin" or not os.access(SANDBOX, os.X_OK):
-        parser.error("A macOS desktop with sandbox-exec is required.")
+    if sys.platform != "darwin":
+        parser.error("The benchmark requires macOS.")
+    if not args.build_only and not os.access(SANDBOX, os.X_OK):
+        parser.error("A macOS desktop with sandbox-exec is required for measurement.")
     if os.geteuid() == 0:
         parser.error("Run as a regular desktop user.")
     try:
         with tempfile.TemporaryDirectory(prefix="window-bench-") as work:
-            benchmark(args.source_root.resolve(), args.runs, Path(work).resolve())
+            benchmark(args.source_root.resolve(), args.runs, Path(work).resolve(),
+                      build_only=args.build_only)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         if isinstance(error, subprocess.CalledProcessError):
             print(f"{Path(error.cmd[0]).name} exited with status {error.returncode}", file=sys.stderr)

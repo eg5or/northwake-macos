@@ -15,7 +15,12 @@ extension ConnectionManager {
         notifyOnConnect = false
         connectedSince = Date(timeIntervalSinceNow: -710)
         state = .connected
-        wakeProbe = WakeProbe(request: { _ in .inconclusive })
+        wakeProbe = WakeProbe(request: { _ in _exit(71) })
+    }
+
+    var offlineTransport: Bool {
+        tunActive && !transportStarted && !localCore.isRunning && networkMonitor == nil
+            && controlClient == nil && !isReconnecting
     }
 }
 
@@ -121,6 +126,7 @@ enum WindowFixture {
         pinger.presentOffline(nodes)
         let control = ControlServer()
         control.ownsSocket = false
+        guard connection.offlineTransport, !control.isRunning else { exit(71) }
         let ui = ContentView()
             .hideWindowTitle()
             .veilEnvironment(store: store, connection: connection, pinger: pinger,
@@ -172,7 +178,9 @@ enum WindowFixture {
             let used = prior - cpu0
             let ticks = FixtureClock.tickCount - t0
             let valid = shown == 15 && ticks == 15 && t0 == 4 && loops == 1 && FixtureClock.loops == loops
-                && expected == store.allServers.map(\.id) && connection.tunActive && connection.controlClient == nil
+                && expected == store.allServers.map(\.id) && connection.offlineTransport
+                && connection.activeServerID == nodes[1].id && !control.isRunning
+                && !pinger.isBusy && !pinger.isDetectingCountries
                 && (14.95...15.25).contains(wall)
             print("groups=2 nodes=196 connected=synthetic visible=\(shown)/15 " +
                   "rates=\(ticks) samplerLoops=\(FixtureClock.loops) valid=\(valid)")

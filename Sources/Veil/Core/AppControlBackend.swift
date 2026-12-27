@@ -38,11 +38,12 @@ final class AppControlBackend: ControlBackend {
         case .connected:    connectionLabel = "connected"
         case .failed(let message): connectionLabel = "failed: \(message)"
         }
+        let mode = connection.isConnected ? connection.activeMode : store.settings.mode
         let uptime = connection.connectedSince.map { Int(Date().timeIntervalSince($0)) }
         return ControlState(
             version: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "",
             connection: connectionLabel,
-            mode: store.settings.mode.rawValue,
+            mode: mode.rawValue,
             activeServerID: connection.activeServerID,
             activeServerName: connection.activeServerName,
             uptimeSeconds: uptime,
@@ -53,7 +54,8 @@ final class AppControlBackend: ControlBackend {
             nativeCore: true,
             // Matching an application means seeing the process that opened the
             // socket, which only happens when the core owns the interface.
-            processRoutingAvailable: store.settings.mode == .tun)
+            processRoutingAvailable: mode == .tun,
+            pendingServerID: connection.pendingServerID)
     }
 
     func servers() -> [ControlServerInfo] {
@@ -141,7 +143,7 @@ final class AppControlBackend: ControlBackend {
         let preview = Self.routingPreview(
             servers: store.allServers,
             groups: OutboundGraph.allGroups(own: store.settings.serverGroups, declared: store.declaredGroups),
-            selectedID: connection.activeServerID ?? store.selectedServerID,
+            selectedID: connection.activeServerID ?? connection.pendingServerID ?? store.selectedServerID,
             rules: store.settings.effectiveRoutingRules)
         let data = try JSONSerialization.data(withJSONObject: preview, options: [.sortedKeys])
         return String(decoding: data, as: UTF8.self)
@@ -202,8 +204,9 @@ final class AppControlBackend: ControlBackend {
         guard let server = store.server(withID: serverID) else {
             throw Failure.noSuchServer(serverID)
         }
-        store.select(serverID)
-        connection.connect(to: server)
+        guard connection.connectAndRemember(to: server) else {
+            throw ControlProfileRejection(message: connection.configurationIssue ?? "The connection could not be prepared.")
+        }
     }
 
     func disconnect() {

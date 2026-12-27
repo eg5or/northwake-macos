@@ -114,6 +114,10 @@ Every `set_*` replaces the whole collection. Read, edit the array you were
 given, put it back — there is no partial update, and inventing one would race
 with the user editing the same list in the window.
 
+### Checking a connection request
+
+As of Northwake for Mac 0.1.4, HTTP `202` from `POST /v1/connect` means the request was accepted. Read `GET /v1/state` with a bounded wait. A switch is confirmed when `connection` is `connected`, `pendingServerID` is absent and `activeServerID` equals the requested ID. While a switch is underway the previous confirmed server may still be active. A different pending ID can mean another request superseded yours. Avoid automatically repeating the command. HTTP `409` indicates a rejected profile and `404` an unknown server. Local core state alone cannot establish internet access or the actual public exit.
+
 ## Recipes
 
 **Send one application through a specific node.**

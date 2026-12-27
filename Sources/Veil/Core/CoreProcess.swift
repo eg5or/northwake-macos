@@ -98,12 +98,32 @@ enum CoreBinary {
 
 }
 
+@MainActor
 final class CoreProcess {
+    /// Only this handle crosses to the transport queue. A superseding switch
+    /// can wait for the same child, even if an earlier wait timed out.
+    final class ExitWait: Sendable {
+        private let completion = DispatchGroup()
+
+        fileprivate init() { completion.enter() }
+        fileprivate func signal() { completion.leave() }
+
+        func waitForExit(timeout: TimeInterval = 2) -> Bool {
+            completion.wait(timeout: .now() + timeout) == .success
+        }
+    }
+
+    enum LaunchError: LocalizedError {
+        case previousStillRunning
+
+        var errorDescription: String? { "The previous routing core has not stopped yet." }
+    }
+
     private var process: Process?
-    /// The config the running process was started from. It holds the node's
-    /// credentials, so it goes when the process does — `stop()` clears the
-    /// termination handler, and that handler used to be the only thing that
-    /// removed it, so every server switch left one behind in the temp folder.
+    private var exitWait: ExitWait?
+    private var stopping = false
+    /// Remove credentials immediately on a requested stop, even if the child
+    /// takes a while to release its listeners.
     private var configURL: URL?
 
     /// Called on the main queue with each new log line.
@@ -111,10 +131,12 @@ final class CoreProcess {
     /// Called on the main queue when the process exits unexpectedly.
     var onExit: (@Sendable (Int32) -> Void)?
 
-    var isRunning: Bool { process?.isRunning ?? false }
+    var isRunning: Bool { !stopping && process?.isRunning == true }
 
     func start(configData: Data, binary: URL) throws {
-        stop()
+        if let exitWait, !exitWait.waitForExit(timeout: 0) {
+            throw LaunchError.previousStillRunning
+        }
 
         let tmpDir = FileManager.default.temporaryDirectory
         let configURL = tmpDir.appendingPathComponent("veil-config-\(UUID().uuidString).json")
@@ -142,46 +164,56 @@ final class CoreProcess {
         }
 
         let exitCallback = onExit
-        proc.terminationHandler = { p in
+        let exit = ExitWait()
+        proc.terminationHandler = { [weak self] p in
             pipe.fileHandleForReading.readabilityHandler = nil
             try? FileManager.default.removeItem(at: configURL)
             let status = p.terminationStatus
-            DispatchQueue.main.async { exitCallback?(status) }
+            // Signal off the main queue. A queued cleanup for A must never
+            // clear a replacement B or trigger an unsolicited reconnect.
+            exit.signal()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.exitWait === exit else { return }
+                self.process = nil
+                self.configURL = nil
+                self.exitWait = nil
+                if !self.stopping { exitCallback?(status) }
+            }
         }
 
         do {
             try proc.run()
         } catch {
+            proc.terminationHandler = nil
+            pipe.fileHandleForReading.readabilityHandler = nil
+            exit.signal()
             try? FileManager.default.removeItem(at: configURL)
             throw error
         }
+        self.stopping = false
+        self.exitWait = exit
         self.process = proc
         self.configURL = configURL
     }
 
-    /// Stops the process. `wait` holds the caller until it is gone, which only
-    /// matters when the next core is about to bind the same port.
-    func stop(wait: Bool = true) {
+    /// Send TERM once. Keep the process and its completion handle until exit
+    /// so a second switch cannot skip the wait for the same SOCKS/HTTP ports.
+    @discardableResult
+    func beginStop() -> ExitWait? {
+        guard !stopping else { return exitWait }
+        stopping = true
         if let configURL {
             try? FileManager.default.removeItem(at: configURL)
             self.configURL = nil
         }
-        guard let proc = process, proc.isRunning else {
-            process = nil
-            return
-        }
-        proc.terminationHandler = nil
-        proc.terminate()
-        process = nil
-        guard wait else { return }
-        // Wait briefly for the process to actually go away. A core that is
-        // still alive still holds the SOCKS port, and the replacement started
-        // right after would fail to bind — which is what made switching
-        // servers look slow: the first attempt died and the watchdog retried.
-        let deadline = Date().addingTimeInterval(0.5)
-        while proc.isRunning, Date() < deadline {
-            usleep(10_000) // 10ms
-        }
+        if let process, process.isRunning { process.terminate() }
+        return exitWait
+    }
+
+    /// Preserve the bounded synchronous stop for the existing shutdown path.
+    func stop(wait: Bool = true) {
+        let outgoing = beginStop()
+        if wait { _ = outgoing?.waitForExit(timeout: 0.5) }
     }
 }
 #endif
