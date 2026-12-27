@@ -28,13 +28,7 @@ final class WidgetBridge {
     }
 
     nonisolated static func isWidgetURL(_ url: URL) -> Bool {
-        guard url.scheme?.lowercased() == "northwake" else { return false }
-        switch url.host?.lowercased() ?? "" {
-        case "toggle", "disconnect", "connect":
-            return true
-        default:
-            return false
-        }
+        WidgetCommand(url: url) != nil
     }
 
     func start(store: ServerStore, connection: ConnectionManager, pinger: PingTester) {
@@ -51,19 +45,8 @@ final class WidgetBridge {
     }
 
     func handleURL(_ url: URL) {
-        guard url.scheme?.lowercased() == "northwake" else { return }
-        let host = url.host?.lowercased() ?? ""
-        switch host {
-        case "toggle":
-            execute(WidgetCommand(action: .toggle))
-        case "disconnect":
-            execute(WidgetCommand(action: .disconnect))
-        case "connect":
-            let id = url.pathComponents.dropFirst().first
-            execute(WidgetCommand(action: .connect, serverID: id))
-        default:
-            break
-        }
+        guard let command = WidgetCommand(url: url) else { return }
+        execute(command)
     }
 
     // MARK: - Observation -> Snapshot
@@ -73,6 +56,8 @@ final class WidgetBridge {
         withObservationTracking {
             guard let store, let connection, let pinger else { return }
             _ = connection.state
+            _ = connection.pendingStartupAttempt
+            _ = connection.connectionAttempt
             _ = connection.activeServerID
             _ = connection.activeServerName
             _ = connection.mode
@@ -130,13 +115,20 @@ final class WidgetBridge {
         }
     }
 
+    private func displayedID(in store: ServerStore, connection: ConnectionManager) -> UUID? {
+        if connection.waitingForAutoConnect {
+            return NorthwakeStartup.capture(store, connection).targetID
+        }
+        return connection.activeServerID ?? store.selectedServerID
+    }
+
     private func buildSnapshot(store: ServerStore,
                                connection: ConnectionManager,
                                pinger: PingTester) -> WidgetSnapshot {
-        let activeID = connection.activeServerID ?? store.selectedServerID
+        let activeID = displayedID(in: store, connection: connection)
         let all = routableServers(in: store)
 
-        let activeServer = store.server(withID: activeID) ?? all.first
+        let activeServer = store.server(withID: activeID)
         let activeResolvedID = activeServer?.id
         let activePing: Int? = activeResolvedID.flatMap { pinger.latency(for: $0) ?? nil }
         let (activeFlag, activeDisplayName) = activeServer.map { splitFlagAndName($0, store: store) }
@@ -170,7 +162,7 @@ final class WidgetBridge {
 
         return WidgetSnapshot(
             isConnected: connection.isConnected,
-            isConnecting: connection.state == .connecting,
+            isConnecting: connection.state == .connecting || connection.waitingForAutoConnect,
             modeLabel: modeLabel,
             activeServerID: activeResolvedID?.uuidString,
             activeServerName: activeDisplayName,
@@ -225,34 +217,37 @@ final class WidgetBridge {
         execute(cmd)
     }
 
+    // An explicit choice from an older widget snapshot must still exist.
+    // Only a command with no ID may use the displayed server.
+    static func commandTarget(requestedID: String?, displayedID: UUID?,
+                              resolve: (UUID) -> ProxyConfig?) -> ProxyConfig? {
+        if let requestedID { return UUID(uuidString: requestedID).flatMap(resolve) }
+        return displayedID.flatMap(resolve)
+    }
+
     private func execute(_ cmd: WidgetCommand) {
         guard let store, let connection else { return }
-        let routable = routableServers(in: store)
-        switch cmd.action {
-        case .toggle:
-            if connection.isConnected || connection.state == .connecting {
-                connection.disconnect()
-            } else {
-                let targetID = connection.activeServerID ?? store.selectedServerID
-                if let server = store.server(withID: targetID) ?? routable.first {
-                    store.select(server.id)
-                    connection.connect(to: server)
-                }
-            }
-        case .disconnect:
-            if connection.isConnected || connection.state == .connecting {
-                connection.disconnect()
-            }
-        case .connect:
-            let parsedID = cmd.serverID.flatMap(UUID.init(uuidString:))
-            let target = store.server(withID: parsedID)
-                ?? store.server(withID: store.selectedServerID)
-                ?? routable.first
-            if let server = target {
-                store.select(server.id)
-                connection.connect(to: server)
-            }
+        // A legacy toggle has no pinned selection. Connect always requires
+        // an explicit target, including commands from the Darwin channel.
+        if cmd.action == .connect {
+            guard let id = cmd.serverID, UUID(uuidString: id) != nil else { return }
         }
+        let waiting = connection.waitingForAutoConnect
+        let targetID = cmd.action == .toggle ? displayedID(in: store, connection: connection) : nil
+        // Do not tear down transport just to stop a pending launch. An
+        // explicit switch supersedes the pending launch even if its ID is stale.
+        if waiting { connection.cancelAutoConnect(attempt: connection.connectionAttempt) }
+        let stop = cmd.action == .disconnect || (cmd.action == .toggle && (connection.modeLocked || waiting))
+        if stop {
+            if connection.modeLocked { connection.disconnect() }
+        } else if let server = Self.commandTarget(requestedID: cmd.serverID, displayedID: targetID,
+                                                  resolve: { store.server(withID: $0) }) {
+            store.select(server.id)
+            connection.connect(to: server)
+        }
+        // The widget may have optimistically shown a connection for a removed
+        // server. Replace that snapshot even if nothing changed in the app.
+        lastPublished = nil
         publishNow()
     }
 }

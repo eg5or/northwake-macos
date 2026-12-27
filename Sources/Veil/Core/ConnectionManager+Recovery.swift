@@ -115,7 +115,7 @@ extension ConnectionManager {
         beginWakeCheck(after: .zero)
     }
 
-    /// The initial delay gives the native route refresh time to settle.
+    /// Wait for local recovery before sending any opt-in external request.
     /// A second event during this check cannot schedule a parallel retry.
     private func beginWakeCheck(after delay: Duration = .seconds(4)) {
         guard wakeDefaults.bool(forKey: Self.verifyAfterWakeKey), canCheckTunnel else { return }
@@ -134,13 +134,40 @@ extension ConnectionManager {
             }
             defer { NotificationCenter.default.removeObserver(token) }
             do {
-                try await Task.sleep(for: delay)
-                guard self?.wakeDefaults.bool(forKey: Self.verifyAfterWakeKey) == true else {
-                    if !Task.isCancelled { self?.cancelWakeCheck() }
-                    return
+                guard let self else { return }
+                try await self.recoveryWait(delay)
+                try Task.checkCancellation()
+                // If Wi-Fi changes mid-probe, neither success nor failure
+                // describes the new route. Recheck that route at most once.
+                var result = WakeProbe.Result.inconclusive
+                for pass in 0...1 {
+                    if let pending = self.networkRecoveryTask { await pending.value }
+                    try Task.checkCancellation()
+                    guard self.connectionAttempt == attempt else { return }
+                    guard self.wakeDefaults.bool(forKey: Self.verifyAfterWakeKey),
+                          self.tunnelReadyForProbe else {
+                        self.cancelWakeCheck()
+                        return
+                    }
+                    guard let ready = self.lastNetwork, ready.device != nil else {
+                        self.checkOnRestore = true
+                        self.wakeCheckTask = nil
+                        self.wakeCheckStatus = .inconclusive
+                        return
+                    }
+                    if self.networkSnapshot() == ready {
+                        let outcome = try await probe.verify()
+                        try Task.checkCancellation()
+                        if let pending = self.networkRecoveryTask { await pending.value }
+                        try Task.checkCancellation()
+                        guard self.connectionAttempt == attempt else { return }
+                        if self.lastNetwork == ready, self.networkSnapshot() == ready {
+                            result = outcome
+                            break
+                        }
+                    }
+                    if pass == 0 { self.scheduleNetworkRefresh() }
                 }
-                let result = try await probe.verify()
-                guard let self, !Task.isCancelled, self.connectionAttempt == attempt else { return }
                 self.wakeCheckTask = nil
                 self.wakeCheckStatus = .idle
                 guard self.canCheckTunnel, self.wakeDefaults.bool(forKey: Self.verifyAfterWakeKey) else { return }
@@ -181,7 +208,7 @@ extension ConnectionManager {
     /// first check runs promptly instead of waiting for the idle interval.
     func startWatchdog(initialDelay: Duration? = nil) {
         stopWatchdog()
-        guard autoReconnect, isNetworkSatisfied, !isSleeping else { return }
+        guard isConnected, autoReconnect, isNetworkSatisfied, !isSleeping else { return }
         watchdogTask = Task { [weak self] in
             var failures = 0
             var pendingInitialDelay = initialDelay
@@ -200,10 +227,14 @@ extension ConnectionManager {
                 do { try await Task.sleep(for: delay, tolerance: tolerance) }
                 catch { return }
                 guard let self, let client = self.controlClient, !self.isReconnecting else { return }
+                if self.networkRecoveryTask != nil || (self.tunActive && self.lastNetwork == nil) {
+                    failures = 0
+                    continue
+                }
                 let attempt = self.connectionAttempt
                 let health = await client.health()
                 guard !Task.isCancelled, self.connectionAttempt == attempt, self.isConnected else { continue }
-                if health?.ok == true { failures = 0; continue }
+                if health?.ok == true || self.networkRecoveryTask != nil { failures = 0; continue }
                 failures += 1
                 if failures >= 2 {
                     self.logEvent(.warn, component: .connection,
@@ -267,7 +298,7 @@ extension ConnectionManager {
         observedInitialPath = true
         isNetworkSatisfied = satisfied
         guard satisfied else {
-            if lost {
+            if lost || wakeCheckTask != nil {
                 cancelWakeCheck()
                 checkOnRestore = tunActive && wakeDefaults.bool(forKey: Self.verifyAfterWakeKey)
             }
@@ -277,9 +308,8 @@ extension ConnectionManager {
             stopWatchdog()
             return
         }
-        let needsForcedRefresh = restored || lastNetwork == nil
-        if needsForcedRefresh { startWatchdog(initialDelay: .seconds(3)) }
-        scheduleNetworkRefresh(force: needsForcedRefresh)
+        if restored { startWatchdog(initialDelay: .seconds(3)) }
+        scheduleNetworkRefresh(force: restored)
         if restored && checkOnRestore && !isSleeping {
             checkOnRestore = false
             beginWakeCheck()
@@ -304,77 +334,123 @@ extension ConnectionManager {
         if isNetworkSatisfied { beginWakeCheck() }
     }
 
-    /// DNS and path notifications can describe the same transition. Coalesce
-    /// them so the core cuts stale pipes only once and ignores its own DNS writes.
-    private func scheduleNetworkRefresh(force: Bool = false, delay: Duration = .milliseconds(500)) {
+    /// One worker owns a refresh through completion. Duplicate DNS, DHCP and
+    /// path notifications cannot keep resetting the delay or cancel a POST.
+    func scheduleNetworkRefresh(force: Bool = false, delay: Duration = .milliseconds(500)) {
         if force { lastNetwork = nil }
-        guard isConnected, isNetworkSatisfied, !isSleeping, let client = controlClient else { return }
-        networkRecoveryTask?.cancel()
+        guard isConnected, isNetworkSatisfied, !isSleeping, networkRecoveryTask == nil,
+              let client = controlClient else { return }
         let attempt = connectionAttempt
         networkRecoveryTask = Task { [weak self] in
-            do { try await Task.sleep(for: delay) } catch { return }
-            // Only the current task may clear its marker. A cancelled task
-            // can still resume after a newer path event has taken over.
             defer {
                 if !Task.isCancelled { self?.networkRecoveryTask = nil }
             }
-            guard let self, self.connectionAttempt == attempt, self.isConnected else { return }
-            let network = PhysicalInterface.snapshot()
-            guard self.lastNetwork != network else { return }
-            self.lastNetwork = network
-            let refreshed = await client.notifyNetworkChanged()
-            guard !Task.isCancelled, self.connectionAttempt == attempt, self.isConnected else { return }
+            guard let self else { return }
+            do {
+                try await self.recoveryWait(delay)
+                try await self.refreshCurrentPath(client: client, attempt: attempt)
+            } catch {
+                // A manual change, sleep or path loss now owns recovery.
+            }
+        }
+    }
+
+    private func refreshCurrentPath(client: ControlAPIClient, attempt: UUID) async throws {
+        var readinessDelays = [1, 2, 4, 8].makeIterator()
+        var failed: PhysicalInterface.Snapshot?
+        while !Task.isCancelled, connectionAttempt == attempt, isConnected, isNetworkSatisfied, !isSleeping {
+            let network = networkSnapshot()
+            // NWPath may already report the tunnel as satisfied while the
+            // underlying radio has not obtained a usable interface.
+            if tunActive && network.device == nil {
+                lastNetwork = nil
+                guard let wait = readinessDelays.next() else {
+                    logEvent(.warn, component: .network, "waiting for a physical network", attempt: attempt)
+                    return // A later path, address or DNS notification will retry.
+                }
+                try await recoveryWait(.seconds(wait))
+                continue
+            }
+            guard lastNetwork != network else { return }
+            lastNetwork = nil
+            let refreshed = await refreshNetwork(client)
+            guard !Task.isCancelled, connectionAttempt == attempt, isConnected else { return }
+            if networkSnapshot() != network {
+                // Never restart on a stale failure, even if a notification
+                // arrived while the local control request was in flight.
+                failed = nil
+                try await recoveryWait(.milliseconds(500))
+                continue
+            }
             guard refreshed else {
-                self.lastNetwork = nil
-                self.logEvent(.warn, component: .network,
-                              "core could not refresh the network", attempt: attempt)
-                if self.autoReconnect { self.reconnect(forceTransportRefresh: true) }
+                if failed != network {
+                    failed = network
+                    try await recoveryWait(.seconds(1))
+                    continue
+                }
+                logEvent(.warn, component: .network, "core could not refresh the network", attempt: attempt)
+                if autoReconnect { reconnect(forceTransportRefresh: true) }
                 return
             }
-            if self.activeMode == .systemProxy {
-                let ports = self.ports
-                let result = await Self.onTransport {
-                    SystemProxy.enable(socksPort: ports.socks, httpPort: ports.http)
+            if activeMode == .systemProxy {
+                guard await reapplyProxy(attempt: attempt) else { return }
+                guard !Task.isCancelled, connectionAttempt == attempt, isConnected else { return }
+                if networkSnapshot() != network {
+                    try await recoveryWait(.milliseconds(500))
+                    continue
                 }
-                guard !Task.isCancelled, self.connectionAttempt == attempt, self.isConnected else { return }
-                if case .failure(let error) = result {
-                    self.degradedReason = error.message
-                    if error.rolledBack == false {
-                        self.proxyRestoreError = error.rollbackError ?? error.message
-                    }
-                    self.lastFailure = FailureSnapshot(
-                        id: UUID(),
-                        timestamp: Date(),
-                        attemptID: AppLog.shortID(attempt),
-                        mode: self.activeMode,
-                        stage: "network-refresh",
-                        message: "could not re-apply system proxy",
-                        detail: error.message,
-                        interface: error.interface,
-                        service: error.service,
-                        selectionStrategy: error.strategy,
-                        rolledBack: error.rolledBack,
-                        rollbackError: error.rollbackError,
-                        recentLines: self.trailingLines(limit: 20)
-                    )
-                    self.dismissedFailureID = nil
-                    self.logEvent(.error, component: .proxy,
-                                  "could not re-apply system proxy after network change",
-                                  fields: [
-                                      ("stage", error.stage),
-                                      ("error", error.message),
-                                      ("interface", error.interface ?? "unavailable"),
-                                      ("strategy", error.strategy ?? "unavailable"),
-                                      ("rolled_back", error.rolledBack.map(String.init) ?? "unknown"),
-                                  ],
-                                  attempt: attempt)
-                    return
-                }
-                self.degradedReason = nil
             }
-            self.logEvent(.info, component: .network,
-                          "refreshed routes, DNS and connections", attempt: attempt)
+            lastNetwork = network
+            logEvent(.info, component: .network, "refreshed routes, DNS and connections", attempt: attempt)
+            if checkOnRestore {
+                checkOnRestore = false
+                beginWakeCheck()
+            }
+            return
         }
+    }
+
+    private func reapplyProxy(attempt: UUID) async -> Bool {
+        let ports = self.ports
+        let result = await Self.onTransport {
+            SystemProxy.enable(socksPort: ports.socks, httpPort: ports.http)
+        }
+        guard !Task.isCancelled, connectionAttempt == attempt, isConnected else { return false }
+        if case .failure(let error) = result {
+            degradedReason = error.message
+            if error.rolledBack == false {
+                proxyRestoreError = error.rollbackError ?? error.message
+            }
+            lastFailure = FailureSnapshot(
+                id: UUID(),
+                timestamp: Date(),
+                attemptID: AppLog.shortID(attempt),
+                mode: activeMode,
+                stage: "network-refresh",
+                message: "could not re-apply system proxy",
+                detail: error.message,
+                interface: error.interface,
+                service: error.service,
+                selectionStrategy: error.strategy,
+                rolledBack: error.rolledBack,
+                rollbackError: error.rollbackError,
+                recentLines: trailingLines(limit: 20)
+            )
+            dismissedFailureID = nil
+            logEvent(.error, component: .proxy,
+                          "could not re-apply system proxy after network change",
+                          fields: [
+                              ("stage", error.stage),
+                              ("error", error.message),
+                              ("interface", error.interface ?? "unavailable"),
+                              ("strategy", error.strategy ?? "unavailable"),
+                              ("rolled_back", error.rolledBack.map(String.init) ?? "unknown"),
+                          ],
+                          attempt: attempt)
+            return false
+        }
+        degradedReason = nil
+        return true
     }
 }
 #endif

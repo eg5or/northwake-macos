@@ -145,6 +145,13 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         self.updatedAt = updatedAt
     }
 
+    /// Bind the button to the state the user saw. The app can finish a
+    /// pending launch or change selection before a link is confirmed.
+    public var powerURL: URL? {
+        if isConnected || isConnecting { return URL(string: "northwake://disconnect") }
+        return WidgetCommand.connectURL(serverID: activeServerID)
+    }
+
     public static let placeholder = WidgetSnapshot(
         isConnected: true,
         isConnecting: false,
@@ -189,6 +196,27 @@ public struct WidgetCommand: Codable, Equatable, Sendable {
     public let action: Action
     public let serverID: String?
     public let issuedAt: Date
+
+    public static func connectURL(serverID: String?) -> URL? {
+        guard let serverID, let id = UUID(uuidString: serverID) else { return nil }
+        return URL(string: "northwake://connect/\(id.uuidString)")
+    }
+
+    /// Keep old toggle links working, but never turn an incomplete connect
+    /// link into a request for the app's current selection.
+    public init?(url: URL) {
+        guard url.scheme?.lowercased() == "northwake",
+              let host = url.host?.lowercased(), let action = Action(rawValue: host) else { return nil }
+        switch action {
+        case .connect:
+            let path = url.pathComponents.dropFirst()
+            guard path.count == 1, let raw = path.first, let id = UUID(uuidString: raw) else { return nil }
+            self.init(action: .connect, serverID: id.uuidString)
+        case .toggle, .disconnect:
+            guard url.path.isEmpty || url.path == "/" else { return nil }
+            self.init(action: action)
+        }
+    }
 
     public init(action: Action, serverID: String? = nil, issuedAt: Date = Date()) {
         self.action = action

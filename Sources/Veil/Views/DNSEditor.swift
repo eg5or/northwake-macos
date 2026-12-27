@@ -122,6 +122,28 @@ struct DNSEditor: View {
         .onChange(of: server.wrappedValue.kind) { _, _ in onChange() }
 
         if kind.needsServer {
+            // Older profiles can contain an explicit outbound even on a
+            // built-in resolver, which cannot be removed in this editor.
+            let entry = server.wrappedValue
+            let detour = entry.detour.trimmingCharacters(in: .whitespacesAndNewlines)
+            if entry.tag != DNSSettings.Builtin.bootstrap,
+               detour.hasPrefix("srv-") || detour.hasPrefix("grp-") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(loc.northwake(
+                        "This Mac cannot send DNS queries through a specific VPN server or group. Reset this route to keep using the resolver.",
+                        "На Mac нельзя отправлять запросы DNS через отдельный VPN-сервер или группу. Сбросьте маршрут, чтобы продолжить использовать этот DNS-сервер."),
+                          systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(loc.northwake("Reset DNS route", "Сбросить маршрут DNS")) {
+                        server.detour.wrappedValue = DNSSettings.defaultServers()
+                            .first { $0.tag == entry.tag }?.detour ?? ""
+                        onChange()
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
             TextField(loc("Host or IP"), text: server.server,
                       prompt: Text(verbatim: "1.1.1.1"))
                 .font(.system(.body, design: .monospaced))

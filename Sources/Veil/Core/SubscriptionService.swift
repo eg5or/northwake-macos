@@ -26,9 +26,18 @@ enum SubscriptionService {
 
         // A per-subscription toggle wins over the global one; a panel that
         // answered `x-hwid-not-supported` is never asked again.
-        let sendHWID = sub.sendsDeviceID(global: store.settings.sendHwid)
+        let secure = URL(string: url)?.scheme?.lowercased() == "https"
+        let sendHWID = secure && sub.sendsDeviceID(global: store.settings.sendHwid)
         let hwid = sendHWID ? DeviceID.hwid(for: sub.id) : nil
-        let userAgent = sub.requestUserAgent(global: store.settings.userAgentOverride)
+        let userAgent = secure ? sub.requestUserAgent(global: store.settings.userAgentOverride) : nil
+        // Re-evaluate the effective header policy before every retry and
+        // redirect, including same-origin requests. A sent request is final.
+        let current: SubscriptionFetcher.CurrentCheck = { [weak store] in
+            guard let store, permitted(), store.isCurrentRefresh(token, id: sub.id, url: url),
+                  let live = store.subscriptions.first(where: { $0.id == sub.id }) else { return false }
+            return !secure || (live.sendsDeviceID(global: store.settings.sendHwid) == sendHWID
+                && live.requestUserAgent(global: store.settings.userAgentOverride) == userAgent)
+        }
 
         do {
             let trusted = sub.trustedRedirectOrigins ?? []
@@ -37,12 +46,10 @@ enum SubscriptionService {
                 result = try await fetch(url, hwid, userAgent, trusted)
             } else {
                 result = try await SubscriptionFetcher.fetch(
-                    url, hwid: hwid, userAgent: userAgent, trustedRedirectOrigins: trusted
-                ) { [weak store] in
-                    permitted() && store?.isCurrentRefresh(token, id: sub.id, url: url) == true
-                }
+                    url, hwid: hwid, userAgent: userAgent, trustedRedirectOrigins: trusted, isCurrent: current
+                )
             }
-            guard !Task.isCancelled, permitted(), store.isCurrentRefresh(token, id: sub.id, url: url) else { return false }
+            guard !Task.isCancelled, current() else { return false }
             if result.metadata.hwidStatus == .notSupported {
                 store.mutateSubscription(id: sub.id) { $0.sendHWID = false }
             }
@@ -61,13 +68,13 @@ enum SubscriptionService {
                                                  skipped: result.payload.skipped,
                                                  updating: sub.id) != nil
         } catch let issue as SubscriptionRedirectIssue {
-            guard !Task.isCancelled, permitted() else { return false }
+            guard !Task.isCancelled, current() else { return false }
             store.recordRedirectIssue(issue, token: token, id: sub.id, url: url)
             return false
         } catch is CancellationError {
             return false
         } catch SubscriptionFetcher.FetchError.maxDevicesReached {
-            guard !Task.isCancelled, permitted(), store.isCurrentRefresh(token, id: sub.id, url: url) else { return false }
+            guard !Task.isCancelled, current() else { return false }
             store.mutateSubscription(id: sub.id) { $0.hwidStatus = .maxDevicesReached }
             return false
         } catch {
@@ -84,7 +91,8 @@ enum SubscriptionService {
         guard store.settings.autoUpdateSubscriptions else { return false }
         guard store.settings.autoUpdateOnlyWhileTUN else { return true }
         return store.settings.mode == .tun && connection.observedInitialPath && connection.canCheckTunnel
-            && connection.networkRecoveryTask == nil && connection.degradedReason == nil
+            && connection.networkRecoveryTask == nil && connection.lastNetwork?.device != nil
+            && connection.degradedReason == nil
             && (connection.wakeCheckStatus == .idle || connection.wakeCheckStatus == .online)
     }
 

@@ -48,6 +48,43 @@ final class SubscriptionRedirectStoreTests: XCTestCase {
         XCTAssertEqual(store.redirectIssues[source.id], issue)
     }
 
+    func testChangedDeviceAndAgentPolicyDiscardsAStaleResponse() async throws {
+        for change in 0..<4 {
+            try await withStore { store, _ in
+                let source = try add("policy", to: store)
+                let refreshed = await SubscriptionService.refresh(source, into: store) { _, hwid, agent, _ in
+                    XCTAssertNil(hwid)
+                    XCTAssertNil(agent)
+                    switch change {
+                    case 0: store.settings.sendHwid = true
+                    case 1: store.settings.userAgentOverride = "Example"
+                    case 2: store.mutateSubscription(id: source.id) { $0.sendHWID = true }
+                    default: store.mutateSubscription(id: source.id) { $0.requestAs = .singbox }
+                    }
+                    return self.result("stale")
+                }
+                XCTAssertFalse(refreshed)
+                XCTAssertEqual(store.subscriptions.first?.servers.first?.name, "policy")
+            }
+        }
+    }
+
+    func testLegacyHTTPNeverBuildsADeviceOrAgentHeader() async throws {
+        try await withStore { store, _ in
+            let source = try add("http", to: store)
+            store.settings.sendHwid = true
+            store.settings.userAgentOverride = "Example"
+            store.mutateSubscription(id: source.id) { $0.url = "http://legacy.invalid/test" }
+            let updated = try XCTUnwrap(store.subscriptions.first)
+            let refreshed = await SubscriptionService.refresh(updated, into: store) { _, hwid, agent, _ in
+                XCTAssertNil(hwid)
+                XCTAssertNil(agent)
+                return self.result("fresh")
+            }
+            XCTAssertTrue(refreshed)
+        }
+    }
+
     func testDeniedRefreshPreservesLastGoodNodesTimestampAndSelection() async throws {
         try await withStore { store, file in
             let source = try add("first", to: store)
@@ -189,6 +226,8 @@ extension SubscriptionRedirectStoreTests {
             start: { _, _ in }, stop: {}, snapshot: { _ in nil }
         ), monitorNetwork: false)
         subject.mode = .tun
+        subject.networkSnapshot = { .init(device: "en0", gateways: [], dns: .init(services: [], resolvers: [])) }
+        subject.refreshNetwork = { _ in true }
         subject.wakeDefaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
         subject.wakeProbe = WakeProbe(request: { _ in .inconclusive })
         var server = ProxyConfig(name: "Fixture", proto: .trojan, address: "127.0.0.1", port: 443)
@@ -262,6 +301,11 @@ extension SubscriptionRedirectStoreTests {
             subject.networkRecoveryTask = Task {}
             await check()
             subject.networkRecoveryTask = nil
+            subject.lastNetwork = nil
+            await check()
+            subject.lastNetwork = .init(device: nil, gateways: [], dns: .init(services: [], resolvers: []))
+            await check()
+            subject.lastNetwork = subject.networkSnapshot()
             for state in [WakeCheckStatus.checking, .reconnecting, .failed, .inconclusive] {
                 subject.wakeCheckStatus = state
                 await check()

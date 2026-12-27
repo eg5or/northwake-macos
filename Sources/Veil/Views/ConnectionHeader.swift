@@ -19,7 +19,7 @@ struct ConnectionHeader: View {
     }
 
     private var hasDiagnosticStrip: Bool {
-        if hasDegradedProxy { return true }
+        if hasDegradedProxy || connection.configurationIssue != nil { return true }
         if case .failed = connection.state { return true }
         return connection.visiblePreviousFailure != nil
     }
@@ -141,6 +141,17 @@ struct ConnectionHeader: View {
                 subtitle: nil,
                 details: degraded,
                 primaryAction: { EmptyView() }
+            )
+        } else if let issue = connection.configurationIssue {
+            failureCard(
+                tint: .orange,
+                symbol: "exclamationmark.triangle.fill",
+                title: loc.northwake("Changes not applied", "Изменения не применены"),
+                subtitle: issue,
+                details: nil,
+                primaryAction: {
+                    Button(loc.northwake("Dismiss", "Закрыть")) { connection.configurationIssue = nil }
+                }
             )
         } else if case .failed(let message) = connection.state {
             let failure = connection.lastFailure

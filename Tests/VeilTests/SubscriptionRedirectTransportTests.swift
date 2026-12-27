@@ -53,6 +53,106 @@ final class SubscriptionRedirectTransportTests: XCTestCase {
                        file: file, line: line)
     }
 
+    func testCanonicalOriginsKeepIPv6BracketsIDNAAndExactPort() throws {
+        for (link, expected) in [
+            ("https://[2001:DB8::1]:8443/private", "https://[2001:db8::1]:8443"),
+            ("https://[::1]:443/?next=:8443", "https://[::1]"),
+            ("http://[::1]/:8443", "http://[::1]"),
+            ("HTTPS://BÜCHER.invalid:443/path?x=1", "https://xn--bcher-kva.invalid"),
+            ("http://PANEL.invalid:80/", "http://panel.invalid"),
+            ("https://panel.invalid:65535#", "https://panel.invalid:65535"),
+        ] {
+            let url = try XCTUnwrap(SubscriptionFetcher.subscriptionURL(link))
+            XCTAssertEqual(SubscriptionFetcher.origin(url), expected)
+            let canonical = try XCTUnwrap(URL(string: expected))
+            XCTAssertEqual(SubscriptionFetcher.origin(canonical), expected)
+        }
+    }
+
+    func testInvalidInitialAddressCannotSendARequestOrLeakThroughAnError() async throws {
+        for authority in ["panel.invalid:", "panel.invalid:0", "panel.invalid:65536",
+                          "panel.invalid:999999999999999999999999", "panel.invalid:-1",
+                          "panel.invalid:abc", "[::1]:", "[::1]:65536", "user@panel.invalid",
+                          "user:pass@panel.invalid", ":pass@panel.invalid", "@panel.invalid"] {
+            let link = "https://\(authority)/private-marker"
+            let script = Script([])
+            do {
+                _ = try await SubscriptionFetcher.fetch(link, transport: { try script.send($0) })
+                XCTFail("Expected invalid link")
+            } catch SubscriptionFetcher.FetchError.invalidLink {
+                XCTAssertNil(SubscriptionFetcher.subscriptionURL(link))
+            } catch {
+                XCTAssertFalse(String(reflecting: error).contains("private-marker"))
+                XCTFail("Unexpected error type")
+            }
+            XCTAssertTrue(script.requests.isEmpty)
+        }
+    }
+
+    func testNetworkErrorPreservesCodeButNotTheFailingPrivateURL() async throws {
+        do {
+            _ = try await SubscriptionFetcher.fetch(start, transport: { request in
+                throw URLError(.cannotConnectToHost, userInfo: [
+                    NSURLErrorFailingURLStringErrorKey: request.url!.absoluteString,
+                    NSLocalizedDescriptionKey: "Network failure at private-marker",
+                ])
+            }, userAgent: "test-only")
+            XCTFail("Expected network failure")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .cannotConnectToHost)
+            XCTAssertNil(error.failingURL)
+            XCTAssertNil((error as NSError).userInfo[NSURLErrorFailingURLStringErrorKey])
+            XCTAssertFalse(error.localizedDescription.contains("private-marker"))
+        }
+    }
+
+    func testPlainHTTPUsesAnonymousHeadersThroughoutRedirects() async throws {
+        let script = Script([(301, "/same"), (302, "https://panel.invalid/upgraded"), (200, nil)])
+        try await run(script, from: "http://panel.invalid/subscription", trusted: ["https://panel.invalid"])
+        XCTAssertEqual(script.requests.count, 3)
+        for request in script.requests {
+            XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), "Northwake")
+            for key in ["X-Hwid", "X-Device-OS", "X-Ver-OS", "X-Device-Model",
+                        "Authorization", "Cookie", "Referer"] {
+                XCTAssertNil(request.value(forHTTPHeaderField: key), key)
+            }
+        }
+        assertCleanup(script)
+    }
+
+    func testHTTPDoesNotRetryAnIdenticalAnonymousRequest() async throws {
+        for agent: String? in [nil, "private-agent"] {
+            let script = Script([(403, nil)])
+            do {
+                _ = try await SubscriptionFetcher.fetch("http://panel.invalid/subscription",
+                    transport: { try script.send($0) }, hwid: "private-hwid", userAgent: agent)
+                XCTFail("Expected HTTP failure")
+            } catch SubscriptionFetcher.FetchError.httpStatus(403) {}
+            XCTAssertEqual(script.requests.count, 1)
+            let first = try XCTUnwrap(script.requests.first)
+            XCTAssertEqual(first.value(forHTTPHeaderField: "User-Agent"), "Northwake")
+            XCTAssertNil(first.value(forHTTPHeaderField: "X-Hwid"))
+            assertCleanup(script)
+        }
+    }
+
+    func testHTTPSFallbackCannotCarryDeviceHeadersToAnApprovedMirror() async throws {
+        let script = Script([(403, nil), (302, "https://[2001:db8::1]:8443/deploy"), (403, nil)])
+        do {
+            _ = try await SubscriptionFetcher.fetch(start, transport: { try script.send($0) },
+                hwid: "private-hwid", trustedRedirectOrigins: ["https://[2001:db8::1]:8443"])
+            XCTFail("Expected HTTP failure")
+        } catch SubscriptionFetcher.FetchError.httpStatus(403) {}
+        XCTAssertEqual(script.requests.count, 3)
+        XCTAssertTrue(script.requests.prefix(2).allSatisfy {
+            $0.value(forHTTPHeaderField: "X-Hwid") == "private-hwid"
+        })
+        let last = try XCTUnwrap(script.requests.last)
+        XCTAssertEqual(last.value(forHTTPHeaderField: "User-Agent"), "Northwake")
+        XCTAssertNil(last.value(forHTTPHeaderField: "X-Hwid"))
+        assertCleanup(script)
+    }
+
     func testSessionDoesNotUseCachedCredentialsCookiesOrFollowProposedRedirect() {
         let config = SubscriptionFetcher.configuration()
         XCTAssertNil(config.httpCookieStorage)
@@ -128,7 +228,9 @@ final class SubscriptionRedirectTransportTests: XCTestCase {
 
     func testRefuseDowngradeUserInfoLocalSchemesAndMissingLocation() async throws {
         let unsafe: [String?] = ["http://panel.invalid/x", "http://cdn.invalid/x", "file:///test",
-                                 "https://user:test@panel.invalid/path", "data:text/plain,foo", nil]
+                                 "https://user:test@panel.invalid/path", "data:text/plain,foo",
+                                 "//user@panel.invalid/path", "//panel.invalid:65536/path",
+                                 "https://[::1]:999999999999999999999999/path", nil]
         for target in unsafe {
             let script = Script([(302, target)])
             do {

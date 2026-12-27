@@ -221,6 +221,91 @@ enum VeilCoreProfileBuilder {
         return out
     }
 
+    enum RouteTargetError: LocalizedError, Equatable {
+        case missingServer
+        case missingGroup
+        case missingSelection
+        case unsupportedDNSDetour
+
+        var errorDescription: String? {
+            switch self {
+            case .missingServer:
+                return "A routing rule needs a server that is no longer available. Choose another server or disable the rule."
+            case .missingGroup:
+                return "A routing rule needs a group with at least one available server. Update the group or disable the rule."
+            case .missingSelection:
+                return "The selected server in a routing group is no longer available. Choose another member or disable the rule."
+            case .unsupportedDNSDetour:
+                return "This Mac cannot route DNS through a specific server or group. Remove the custom DNS route before connecting."
+            }
+        }
+    }
+
+    /// Also used before changing a running connection, including hot switches.
+    static func validateRouteTargets(allServers: [ProxyConfig], settings: AppSettings) throws {
+        _ = try resolvedRules(settings, allServers: allServers)
+    }
+
+    private struct ResolvedRule {
+        enum Target {
+            case builtin(String)
+            case server(ProxyConfig)
+            case balancer(String, [ProxyConfig])
+        }
+
+        let id: UUID
+        let predicates: [String: Any]
+        let target: Target
+    }
+
+    /// Resolve against the current library. A retained active profile can still
+    /// be running after a refresh, but must not resurrect a removed rule target.
+    private static func resolvedRules(_ settings: AppSettings, allServers: [ProxyConfig]) throws -> [ResolvedRule] {
+        if settings.dns.enabled {
+            // The Mac core takes resolver URLs, without a per-resolver outbound.
+            // Check only entries that actually reach options.dns after repair.
+            for entry in settings.dns.sanitized().servers where entry.kind.needsServer {
+                let detour = entry.detour.trimmingCharacters(in: .whitespacesAndNewlines)
+                if detour.hasPrefix("srv-") || detour.hasPrefix("grp-") {
+                    throw RouteTargetError.unsupportedDNSDetour
+                }
+            }
+        }
+
+        let servers = Dictionary(allServers.filter(supports).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let groups = Dictionary(settings.serverGroups.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var rules: [ResolvedRule] = []
+        for rule in settings.effectiveRoutingRules where rule.enabled {
+            guard let predicates = matchers(for: rule) else { continue }
+            let target: ResolvedRule.Target
+            switch rule.target {
+            case .server(let id):
+                guard let server = servers[id] else { throw RouteTargetError.missingServer }
+                target = .server(server)
+            case .group(let id):
+                guard let group = groups[id] else { throw RouteTargetError.missingGroup }
+                let members = group.memberIDs.compactMap { servers[$0] }
+                guard let first = members.first else {
+                    if group.isAutomatic { continue }
+                    throw RouteTargetError.missingGroup
+                }
+                if group.kind == .selector {
+                    let picked = members.first { $0.id == group.selectedID }
+                    if !group.isAutomatic, group.selectedID != nil, picked == nil {
+                        throw RouteTargetError.missingSelection
+                    }
+                    target = .server(picked ?? first)
+                } else {
+                    target = members.count == 1 ? .server(first) : .balancer(group.tag, members)
+                }
+            default:
+                target = .builtin(rule.target.tag)
+            }
+            rules.append(ResolvedRule(id: rule.id, predicates: predicates, target: target))
+        }
+        return rules
+    }
+
     /// Compile the ordered client rules once. Each switchable profile needs
     /// the named outbounds, but the predicates live only in options.routingRules.
     private struct RoutingPlan {
@@ -231,10 +316,8 @@ enum VeilCoreProfileBuilder {
     }
 
     private static func routingPlan(_ settings: AppSettings,
-                                    servers: [ProxyConfig],
+                                    rules: [ResolvedRule],
                                     dial: DialContext) -> RoutingPlan {
-        let serverByID = Dictionary(servers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let groupByID = Dictionary(settings.serverGroups.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var plan = RoutingPlan()
         var addedTags: Set<String> = []
         var addedBalancers: Set<String> = []
@@ -258,33 +341,20 @@ enum VeilCoreProfileBuilder {
         // A downloaded list can contain independent domain and IP entries.
         // Hand-written rules instead require every populated field to match.
         let lists = Set(CommunityListManager.rules(for: settings).map(\.id))
-        for rule in settings.effectiveRoutingRules where rule.enabled {
-            guard var entry = matchers(for: rule) else { continue }
+        for rule in rules {
+            var entry = rule.predicates
             switch rule.target {
-            case .server(let id):
-                guard let server = serverByID[id] else { continue }
+            case .server(let server):
                 entry["outboundTag"] = ensureServer(server)
-            case .group(let id):
-                guard let group = groupByID[id] else { continue }
-                let members = group.memberIDs.compactMap { serverByID[$0] }
-                guard let first = members.first else { continue }
-                if group.kind == .selector {
-                    let picked = members.first { $0.id == group.selectedID } ?? first
-                    entry["outboundTag"] = ensureServer(picked)
-                } else {
+            case .balancer(let tag, let members):
+                if addedBalancers.insert(tag).inserted {
                     let tags = members.map(ensureServer)
-                    if tags.count == 1 {
-                        entry["outboundTag"] = tags[0]
-                    } else {
-                        if addedBalancers.insert(group.tag).inserted {
-                            plan.balancers.append(["tag": group.tag, "selector": tags,
-                                                   "strategy": ["type": settings.balancerStrategy.rawValue]])
-                        }
-                        entry["balancerTag"] = group.tag
-                    }
+                    plan.balancers.append(["tag": tag, "selector": tags,
+                                           "strategy": ["type": settings.balancerStrategy.rawValue]])
                 }
-            default:
-                entry["outboundTag"] = rule.target.tag
+                entry["balancerTag"] = tag
+            case .builtin(let tag):
+                entry["outboundTag"] = tag
             }
             if lists.contains(rule.id), entry["ip"] != nil, entry["domain"] != nil {
                 plan.rules.append(entry.filter { $0.key != "ip" })
@@ -585,7 +655,8 @@ enum VeilCoreProfileBuilder {
         return reality
     }
 
-    /// Builds the full `veil-core run -c` JSON object.
+    /// Dictionary preview for the single-node validator and profile tests.
+    /// A rejected profile must not produce a usable partial configuration.
     static func buildRunConfig(active: ProxyConfig,
                                allServers: [ProxyConfig],
                                settings: AppSettings,
@@ -594,6 +665,20 @@ enum VeilCoreProfileBuilder {
                                controlPort: Int,
                                controlSecret: String,
                                geoDir: String? = nil) -> [String: Any] {
+        (try? validatedRunConfig(active: active, allServers: allServers, settings: settings,
+                                 ports: ports, includeTun: includeTun, controlPort: controlPort,
+                                 controlSecret: controlSecret, geoDir: geoDir)) ?? [:]
+    }
+
+    private static func validatedRunConfig(active: ProxyConfig,
+                                           allServers: [ProxyConfig],
+                                           settings: AppSettings,
+                                           ports: InboundPorts,
+                                           includeTun: Bool,
+                                           controlPort: Int,
+                                           controlSecret: String,
+                                           geoDir: String?) throws -> [String: Any] {
+        let rules = try resolvedRules(settings, allServers: allServers)
         let activeTag = ProfileTags.server(active.id)
         var profiles: [String: Any] = [:]
 
@@ -604,7 +689,7 @@ enum VeilCoreProfileBuilder {
             candidates.append(active)
         }
         let dial = dialContext(settings: settings, allServers: candidates)
-        let plan = routingPlan(settings, servers: candidates, dial: dial)
+        let plan = routingPlan(settings, rules: rules, dial: dial)
         var sharedOutbounds = plan.outbounds
         var sharedTags = Set(sharedOutbounds.compactMap { $0["tag"] as? String })
         if plan.requirements.needsYggdrasil, sharedTags.insert(yggdrasilTag).inserted {
@@ -707,14 +792,9 @@ enum VeilCoreProfileBuilder {
                          controlPort: Int,
                          controlSecret: String,
                          geoDir: String? = nil) throws -> Data {
-        let obj = buildRunConfig(active: active,
-                                 allServers: allServers,
-                                 settings: settings,
-                                 ports: ports,
-                                 includeTun: includeTun,
-                                 controlPort: controlPort,
-                                 controlSecret: controlSecret,
-                                 geoDir: geoDir)
+        let obj = try validatedRunConfig(active: active, allServers: allServers, settings: settings,
+                                         ports: ports, includeTun: includeTun, controlPort: controlPort,
+                                         controlSecret: controlSecret, geoDir: geoDir)
         return try JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])
     }
 

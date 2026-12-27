@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import os
 
 /// Only canonical origins may be shown or retained. The rest of a redirected
@@ -71,6 +72,7 @@ enum SubscriptionFetcher {
     /// Errors a panel can report through the HWID headers. They are surfaced as
     /// errors rather than swallowed, because the user has to do something.
     enum FetchError: LocalizedError {
+        case invalidLink
         case maxDevicesReached
         case httpStatus(Int)
         case undecodableBody
@@ -78,6 +80,8 @@ enum SubscriptionFetcher {
 
         var errorDescription: String? {
             switch self {
+            case .invalidLink:
+                return "Invalid subscription URL."
             case .maxDevicesReached:
                 return "The panel refused this device: the subscription is at its device limit."
             case .httpStatus(let code):
@@ -100,24 +104,39 @@ enum SubscriptionFetcher {
     /// `file://localhost/…` is otherwise a valid URL that `URLSession` will
     /// happily read.
     static func subscriptionURL(_ urlString: String) -> URL? {
-        guard let url = URL(string: urlString),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let host = url.host, !host.isEmpty else { return nil }
+        guard let url = URL(string: urlString), origin(url) != nil else { return nil }
         return url
     }
 
-    /// Match the exact scheme, ASCII host and effective port. Keep IP
-    /// literals bracketed. No URL path, userinfo, fragment or query survives.
+    /// Keep IDNs in ASCII and IPv6 literals bracketed. URL.host on macOS
+    /// removes the brackets, making a non-default port ambiguous.
     static func origin(_ url: URL) -> String? {
-        guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
-              let host = url.host?.lowercased(), !host.isEmpty,
-              host.utf8.count <= 255,
-              host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-._[]:".contains($0)) })
-        else { return nil }
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: true),
+              let scheme = parts.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              parts.percentEncodedUser == nil, parts.percentEncodedPassword == nil,
+              let host = parts.encodedHost?.lowercased(), !host.isEmpty,
+              host.utf8.count <= 255 else { return nil }
+        if host.hasPrefix("[") {
+            guard host.hasSuffix("]"), !host.contains("%"),
+                  IPv6Address(String(host.dropFirst().dropLast())) != nil else { return nil }
+        } else {
+            guard host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-._".contains($0)) })
+            else { return nil }
+        }
+
+        // Foundation can report nil for both a missing port and a port
+        // that is empty or overflows Int. Inspect only the authority.
+        let authority = url.absoluteString.dropFirst(scheme.count + 3).prefix { !"/?#".contains($0) }
+        guard !authority.isEmpty, !authority.contains("@") else { return nil }
         let defaultPort = scheme == "https" ? 443 : 80
-        let port = url.port ?? defaultPort
-        guard (1...65535).contains(port) else { return nil }
+        if let colon = authority.lastIndex(of: ":"), !authority[colon...].contains("]") {
+            let digits = authority[authority.index(after: colon)...]
+            guard !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }),
+                  let explicit = UInt16(digits), explicit > 0, parts.port == Int(explicit) else { return nil }
+        } else if parts.port != nil {
+            return nil
+        }
+        let port = parts.port ?? defaultPort
         let suffix = port == defaultPort ? "" : ":\(port)"
         return "\(scheme)://\(host)\(suffix)"
     }
@@ -127,21 +146,36 @@ enum SubscriptionFetcher {
     typealias CurrentCheck = @MainActor @Sendable () -> Bool
     typealias Transport = @Sendable (URLRequest) async throws -> (URL, URLResponse)
 
-    /// Follow a limited number of explicitly checked GETs. Same-origin hops
-    /// preserve the provider's request profile. Leaving the original origin
-    /// drops custom headers for the remainder of this chain, even on return.
+    private static func anonymousRequest(_ url: URL, like initial: URLRequest) -> URLRequest {
+        var request = URLRequest(url: url, cachePolicy: initial.cachePolicy,
+                                 timeoutInterval: initial.timeoutInterval)
+        request.setValue("Northwake", forHTTPHeaderField: "User-Agent")
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        request.setValue("no-cache", forHTTPHeaderField: "Pragma")
+        return request
+    }
+
+    /// Keep the provider profile only on the initial HTTPS origin. A plain
+    /// HTTP start or a change of origin drops it permanently, even on return.
     static func download(_ initial: URLRequest, trustedRedirectOrigins: [String],
                          isCurrent: @escaping CurrentCheck,
                          transport: Transport) async throws -> (URL, HTTPURLResponse) {
         guard let startURL = initial.url, let start = origin(startURL) else {
             throw SubscriptionRedirectIssue.blocked
         }
-        var request = initial
-        var leftOriginal = false
+        var anonymous = startURL.scheme?.lowercased() != "https"
+        var request = anonymous ? anonymousRequest(startURL, like: initial) : initial
         for hop in 0...maxRedirects {
             try Task.checkCancellation()
             guard await isCurrent() else { throw CancellationError() }
-            let (file, response) = try await transport(request)
+            let file: URL, response: URLResponse
+            do {
+                (file, response) = try await transport(request)
+            } catch let error as URLError {
+                // URLSession puts the full link in userInfo, sometimes even
+                // inside the localized message. Only the code is needed.
+                throw URLError(error.code)
+            }
             var handingOffFile = false
             defer { if !handingOffFile { try? FileManager.default.removeItem(at: file) } }
             try Task.checkCancellation()
@@ -156,7 +190,7 @@ enum SubscriptionFetcher {
             guard hop < maxRedirects else { throw SubscriptionRedirectIssue.tooMany }
             guard let value = http.value(forHTTPHeaderField: "Location"), !value.isEmpty,
                   let next = URL(string: value, relativeTo: responseURL)?.absoluteURL,
-                  next.user == nil, next.password == nil, let target = origin(next),
+                  let target = origin(next),
                   next.scheme?.lowercased() == "https" || current == target else {
                 throw SubscriptionRedirectIssue.blocked
             }
@@ -164,14 +198,10 @@ enum SubscriptionFetcher {
                 guard trustedRedirectOrigins.contains(target) else {
                     throw SubscriptionRedirectIssue.approvalRequired(origin: start, destination: target)
                 }
-                leftOriginal = true
+                anonymous = true
             }
-            if leftOriginal {
-                request = URLRequest(url: next, cachePolicy: initial.cachePolicy,
-                                     timeoutInterval: initial.timeoutInterval)
-                request.setValue("Northwake", forHTTPHeaderField: "User-Agent")
-                request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-                request.setValue("no-cache", forHTTPHeaderField: "Pragma")
+            if anonymous {
+                request = anonymousRequest(next, like: initial)
             } else {
                 request.url = next
             }
@@ -186,14 +216,20 @@ enum SubscriptionFetcher {
     ///     panel returns a full config; otherwise it falls back to Northwake's own
     ///     User-Agent.
     static func fetch(_ urlString: String,
+                      transport: @escaping Transport = { try await session.download(for: $0) },
                       hwid: String? = nil,
                       userAgent: String? = nil,
                       trustedRedirectOrigins: [String] = [],
                       isCurrent: @escaping CurrentCheck = { true }) async throws -> Result {
+        guard let url = subscriptionURL(urlString) else { throw FetchError.invalidLink }
         func load(_ agent: String?) async throws -> Result {
-            try await fetchOnce(urlString, hwid: hwid, userAgent: agent,
-                                trustedRedirectOrigins: trustedRedirectOrigins, isCurrent: isCurrent)
+            try await fetchOnce(url, hwid: hwid, userAgent: agent,
+                                trustedRedirectOrigins: trustedRedirectOrigins,
+                                isCurrent: isCurrent, transport: transport)
         }
+        // On HTTP both profiles would be stripped. Avoid sending the same
+        // cleartext subscription path twice in automatic mode.
+        guard url.scheme?.lowercased() == "https" else { return try await load(nil) }
         let explicit = userAgent?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let explicit, !explicit.isEmpty {
             return try await load(explicit)
@@ -236,41 +272,30 @@ enum SubscriptionFetcher {
         return try await fallback()
     }
 
-    private static func fetchOnce(_ urlString: String,
+    private static func fetchOnce(_ url: URL,
                                   hwid: String? = nil,
                                   userAgent: String? = nil,
                                   trustedRedirectOrigins: [String],
-                                  isCurrent: @escaping CurrentCheck) async throws -> Result {
-        // Only the schemes a panel actually serves. Without this check
-        // `file://localhost/…` also reaches URLSession, and the body is read
-        // before anything has decided it is a subscription.
-        guard let url = Self.subscriptionURL(urlString) else {
-            throw LinkParseError.malformed(urlString)
-        }
-
+                                  isCurrent: @escaping CurrentCheck,
+                                  transport: Transport) async throws -> Result {
         var request = URLRequest(url: url,
                                  cachePolicy: .reloadIgnoringLocalAndRemoteCacheData,
                                  timeoutInterval: 20)
-        // Ask every cache on the path — the panel's own and a CDN's — for a
-        // fresh copy too.
-        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-        request.setValue("no-cache", forHTTPHeaderField: "Pragma")
-        // The HWID goes in exactly one place. Putting it in the query string as
-        // well would write it into the panel's access log, and putting it in
-        // the User-Agent would show it to every proxy on the path.
-        request.setValue(DeviceInfo.userAgent(override: userAgent),
-                         forHTTPHeaderField: "User-Agent")
-        request.setValue(DeviceInfo.osName, forHTTPHeaderField: "X-Device-OS")
-        request.setValue(DeviceInfo.osVersion, forHTTPHeaderField: "X-Ver-OS")
-        request.setValue(DeviceInfo.model, forHTTPHeaderField: "X-Device-Model")
-        if let hwid, !hwid.isEmpty {
-            request.setValue(hwid, forHTTPHeaderField: "X-Hwid")
+        if url.scheme?.lowercased() == "https" {
+            request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+            request.setValue("no-cache", forHTTPHeaderField: "Pragma")
+            request.setValue(DeviceInfo.userAgent(override: userAgent),
+                             forHTTPHeaderField: "User-Agent")
+            request.setValue(DeviceInfo.osName, forHTTPHeaderField: "X-Device-OS")
+            request.setValue(DeviceInfo.osVersion, forHTTPHeaderField: "X-Ver-OS")
+            request.setValue(DeviceInfo.model, forHTTPHeaderField: "X-Device-Model")
+            if let hwid, !hwid.isEmpty {
+                request.setValue(hwid, forHTTPHeaderField: "X-Hwid")
+            }
         }
 
         let (fileURL, http) = try await download(request, trustedRedirectOrigins: trustedRedirectOrigins,
-                                                 isCurrent: isCurrent) { request in
-            try await session.download(for: request)
-        }
+                                                 isCurrent: isCurrent, transport: transport)
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
         let metadata = RemnawaveHeaders.parse(http.allHeaderFields)

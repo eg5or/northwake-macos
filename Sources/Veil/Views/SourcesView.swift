@@ -273,17 +273,21 @@ struct SourcesView: View {
 
             if !source.isManual {
                 Divider().opacity(0.35)
-                if source.hwidStatus != .notSupported {
-                    Picker(loc("Send device ID (HWID)"), selection: Binding(
-                        get: { source.sendHWID },
-                        set: { choice in store.mutateSubscription(id: source.id) { $0.sendHWID = choice } }
-                    )) {
-                        Text(loc("Default")).tag(nil as Bool?)
-                        Text(loc("On")).tag(Optional(true))
-                        Text(loc("Off")).tag(Optional(false))
+                if let url = source.url, URL(string: url)?.scheme?.lowercased() == "http" {
+                    PlainHTTPSubscriptionNotice()
+                } else {
+                    if source.hwidStatus != .notSupported {
+                        Picker(loc("Send device ID (HWID)"), selection: Binding(
+                            get: { source.sendHWID },
+                            set: { choice in store.mutateSubscription(id: source.id) { $0.sendHWID = choice } }
+                        )) {
+                            Text(loc("Default")).tag(nil as Bool?)
+                            Text(loc("On")).tag(Optional(true))
+                            Text(loc("Off")).tag(Optional(false))
+                        }
                     }
+                    requestAsControls(source)
                 }
-                requestAsControls(source)
             }
 
             if let skipped = source.lastSkipped, !skipped.isEmpty {

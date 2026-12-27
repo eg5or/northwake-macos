@@ -421,7 +421,7 @@ private struct MetaLine: View {
                 Text("\(ping) ms")
                     .monospacedDigit()
             } else {
-                Text("Tap to connect")
+                Text(snapshot.powerURL == nil ? "Select a server in Northwake" : "Tap to connect")
             }
         }
         .font(.system(size: 11.5))
@@ -486,8 +486,9 @@ private struct PowerCircleButton: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
-        Link(destination: WidgetURL.toggle) {
+        WidgetActionLink(destination: snapshot.powerURL) {
             Image(systemName: "power")
+                .accessibilityLabel(Text(snapshot.powerLabel))
                 .font(.system(size: size * 0.44, weight: .semibold))
                 .foregroundStyle(foregroundColor)
                 .frame(width: size, height: size)
@@ -537,8 +538,8 @@ private struct MonochromeActionButton: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
-        Link(destination: WidgetURL.toggle) {
-            Text(label)
+        WidgetActionLink(destination: snapshot.powerURL) {
+            Text(snapshot.powerLabel)
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(foregroundColor)
                 .frame(maxWidth: fullWidth ? .infinity : nil)
@@ -555,12 +556,6 @@ private struct MonochromeActionButton: View {
 
     private var isActive: Bool {
         snapshot.isConnected || snapshot.isConnecting
-    }
-
-    private var label: String {
-        if snapshot.isConnected { return "Disconnect" }
-        if snapshot.isConnecting { return "Stop" }
-        return "Connect"
     }
 
     private var foregroundColor: Color {
@@ -588,7 +583,7 @@ private struct ServerRow: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
-        Link(destination: WidgetURL.connect(serverID: server.id)) {
+        WidgetActionLink(destination: WidgetCommand.connectURL(serverID: server.id)) {
             HStack(spacing: 7) {
                 if !server.flag.isEmpty {
                     Text(server.flag)
@@ -641,14 +636,24 @@ private struct ServerRow: View {
 /// Deep links handled by `WidgetBridge.handleURL(_:)`. Using `Link` instead of
 /// `Button(intent:)` avoids macOS `linkd` rejecting ad-hoc signed builds that
 /// lack a Team ID (which drops AppIntent metadata silently).
-private enum WidgetURL {
-    static let toggle = URL(string: "northwake://toggle")!
+private struct WidgetActionLink<Label: View>: View {
+    let destination: URL?
+    let label: () -> Label
 
-    static func connect(serverID: String) -> URL {
-        var components = URLComponents()
-        components.scheme = "northwake"
-        components.host = "connect"
-        components.path = "/\(serverID)"
-        return components.url ?? toggle
+    var body: some View {
+        if let destination {
+            Link(destination: destination, label: label)
+        } else {
+            // No displayed server means there is no connection to request.
+            label().disabled(true).opacity(0.45)
+        }
+    }
+}
+
+private extension WidgetSnapshot {
+    var powerLabel: String {
+        if isConnected { return "Disconnect" }
+        if isConnecting { return "Stop" }
+        return "Connect"
     }
 }

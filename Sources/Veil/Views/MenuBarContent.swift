@@ -77,11 +77,32 @@ final class MenuBarController: NSObject, NSMenuDelegate {
                 status = loc("Connecting…")
             }
             menu.addItem(NSMenuItem(title: status, action: nil, keyEquivalent: ""))
+        } else if connection.waitingForAutoConnect {
+            let attempt = connection.connectionAttempt
+            menu.addItem(MenuBarActionItem(loc.northwake("Cancel auto-connect", "Отменить автоподключение")) {
+                connection.cancelAutoConnect(attempt: attempt)
+            })
+            if let target = store.server(withID: NorthwakeStartup.capture(store, connection).targetID) {
+                menu.addItem(NSMenuItem(title: target.name, action: nil, keyEquivalent: ""))
+            }
         } else if let selected = store.server(withID: store.selectedServerID) {
-            menu.addItem(MenuBarActionItem(loc("Connect")) { connection.connect(to: selected) })
+            let id = selected.id
+            let attempt = connection.connectionAttempt
+            menu.addItem(MenuBarActionItem(loc("Connect")) {
+                guard connection.connectionAttempt == attempt, store.selectedServerID == id,
+                      let current = store.server(withID: id) else { return }
+                connection.connect(to: current)
+            })
             menu.addItem(NSMenuItem(title: selected.name, action: nil, keyEquivalent: ""))
         } else {
             menu.addItem(NSMenuItem(title: loc("Select a server"), action: nil, keyEquivalent: ""))
+        }
+        if connection.isConnected, let issue = connection.configurationIssue,
+           !issue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let warning = NSMenuItem(title: loc.northwake("Changes not applied", "Изменения не применены"),
+                                     action: nil, keyEquivalent: "")
+            warning.toolTip = issue
+            menu.addItem(warning)
         }
         menu.addItem(.separator())
 
@@ -92,10 +113,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             menu.addItem(.separator())
         }
 
-        let choose: (ProxyConfig) -> Void = { [weak store, weak connection] fallback in
-            let current = store?.server(withID: fallback.id) ?? fallback
-            store?.select(current.id)
-            connection?.connect(to: current)
+        // Refresh can remove an entry while its menu is open. Retain only
+        // the intended ID and resolve the current configuration when clicked.
+        let choose: (UUID) -> Void = { [weak store, weak connection] id in
+            guard let store, let connection else { return }
+            connection.cancelAutoConnect(attempt: connection.connectionAttempt)
+            guard let current = store.server(withID: id) else { return }
+            store.select(id)
+            connection.connect(to: current)
         }
 
         let ownGroups = store.settings.serverGroups.compactMap { store.representative(for: $0) }
@@ -194,7 +219,7 @@ private final class ServerSubmenu: NSMenu, NSMenuDelegate {
     private let groupsProvider: () -> [ProxyConfig]
     private let serversProvider: () -> [ProxyConfig]
     private weak var connection: ConnectionManager?
-    private let choose: (ProxyConfig) -> Void
+    private let choose: (UUID) -> Void
     private var builtSnapshot: Snapshot?
     private var itemsByID: [(UUID, NSMenuItem)] = []
 
@@ -202,7 +227,7 @@ private final class ServerSubmenu: NSMenu, NSMenuDelegate {
          groups: @escaping () -> [ProxyConfig] = { [] },
          servers: @escaping () -> [ProxyConfig],
          connection: ConnectionManager,
-         choose: @escaping (ProxyConfig) -> Void) {
+         choose: @escaping (UUID) -> Void) {
         self.groupsProvider = groups
         self.serversProvider = servers
         self.connection = connection
@@ -226,7 +251,7 @@ private final class ServerSubmenu: NSMenu, NSMenuDelegate {
             removeAllItems()
             itemsByID.removeAll(keepingCapacity: true)
             for group in groups {
-                let item = MenuBarActionItem(group.name) { [choose] in choose(group) }
+                let item = MenuBarActionItem(group.name) { [choose, id = group.id] in choose(id) }
                 addItem(item)
                 itemsByID.append((group.id, item))
             }
@@ -234,7 +259,7 @@ private final class ServerSubmenu: NSMenu, NSMenuDelegate {
                 addItem(.separator())
             }
             for server in servers {
-                let item = MenuBarActionItem(server.name) { [choose] in choose(server) }
+                let item = MenuBarActionItem(server.name) { [choose, id = server.id] in choose(id) }
                 addItem(item)
                 itemsByID.append((server.id, item))
             }

@@ -161,6 +161,274 @@ final class NorthwakeRecoveryTests: XCTestCase {
         }
     }
 
+    func testPhysicalHandoffRecognizesIPv6AndIgnoresTunnelAndLeaseOrder() {
+        let values: [String: Any] = [
+            "State:/Network/Global/IPv4": ["PrimaryInterface": "utun3"],
+            "State:/Network/Global/IPv6": ["PrimaryInterface": "en7"],
+            "State:/Network/Interface/en7/IPv6": ["Addresses": ["fe80::a", "2001:DB8::9", "2001:db8::9"]],
+            "State:/Network/Interface/en7/IPv4": ["Addresses": ["169.254.1.1", "192.0.2.1"]],
+            "State:/Network/Interface/utun3/IPv4": ["Addresses": ["198.51.100.1"]]
+        ]
+        XCTAssertEqual(PhysicalInterface.physicalPrimary(in: values), "en7")
+        XCTAssertEqual(PhysicalInterface.addresses(for: "en7", in: values), ["192.0.2.1", "2001:db8::9"])
+        XCTAssertTrue(PhysicalInterface.addresses(for: "utun3", in: values).isEmpty)
+    }
+
+    @MainActor
+    func testWakeWaitsForLateWiFiThenRefreshesOnlyOnceBeforeProbing() async throws {
+        let subject = try await connected()
+        defer { subject.disconnect() }
+        var snapshot = subject.networkSnapshot()
+        snapshot.device = nil
+        var waits = 0
+        var refreshes = 0
+        let didRefresh = OSAllocatedUnfairLock(initialState: false)
+        let probes = OSAllocatedUnfairLock(initialState: 0)
+        subject.networkSnapshot = { snapshot }
+        subject.recoveryWait = { delay in
+            if delay == .seconds(2) { snapshot.device = "en1" }
+            waits += 1
+            await Task.yield()
+        }
+        subject.refreshNetwork = { [weak subject] _ in
+            XCTAssertEqual(snapshot.device, "en1")
+            refreshes += 1
+            for _ in 0..<32 { subject?.handleNetworkChange(satisfied: true) }
+            await Task.yield()
+            didRefresh.withLock { $0 = true }
+            return true
+        }
+        subject.wakeProbe = WakeProbe(request: { _ in
+            XCTAssertTrue(didRefresh.withLock { $0 })
+            probes.withLock { $0 += 1 }
+            return .online
+        })
+        subject.wakeDefaults.set(true, forKey: ConnectionManager.verifyAfterWakeKey)
+        subject.handleWillSleep()
+        subject.handleDidWake()
+        let wake = try XCTUnwrap(subject.wakeCheckTask)
+        await wake.value
+        XCTAssertEqual(refreshes, 1)
+        XCTAssertEqual(probes.withLock { $0 }, 2)
+        XCTAssertGreaterThanOrEqual(waits, 4)
+        XCTAssertEqual(subject.lastNetwork, snapshot)
+        XCTAssertEqual(subject.wakeCheckStatus, .online)
+        subject.handleNetworkChange(satisfied: true)
+        await subject.networkRecoveryTask?.value
+        XCTAssertEqual(refreshes, 1)
+        XCTAssertNil(subject.networkRecoveryTask)
+    }
+
+    @MainActor
+    func testNoPhysicalRouteBoundsRetriesAndWaitsForNextEventWithoutSendingProbes() async throws {
+        let subject = try await connected()
+        defer { subject.disconnect() }
+        var snapshot = subject.networkSnapshot()
+        snapshot.device = nil
+        var waits: [Duration] = []
+        var refreshes = 0
+        let probes = OSAllocatedUnfairLock(initialState: 0)
+        subject.networkSnapshot = { snapshot }
+        subject.recoveryWait = { waits.append($0) }
+        subject.refreshNetwork = { _ in refreshes += 1; return true }
+        subject.wakeProbe = WakeProbe(request: { _ in
+            probes.withLock { $0 += 1 }
+            return .online
+        })
+        subject.wakeDefaults.set(true, forKey: ConnectionManager.verifyAfterWakeKey)
+        subject.handleWillSleep()
+        subject.handleDidWake()
+        let wake = try XCTUnwrap(subject.wakeCheckTask)
+        await wake.value
+        XCTAssertEqual(refreshes, 0)
+        XCTAssertEqual(probes.withLock { $0 }, 0)
+        XCTAssertEqual(waits.count, 6)
+        XCTAssertNil(subject.lastNetwork)
+        XCTAssertEqual(subject.wakeCheckStatus, .inconclusive)
+        XCTAssertNil(subject.networkRecoveryTask)
+        snapshot.device = "en2"
+        subject.scheduleNetworkRefresh()
+        await subject.networkRecoveryTask?.value
+        await subject.wakeCheckTask?.value
+        XCTAssertEqual(refreshes, 1)
+        XCTAssertEqual(probes.withLock { $0 }, 2)
+        XCTAssertEqual(subject.wakeCheckStatus, .online)
+        XCTAssertEqual(subject.lastNetwork, snapshot)
+    }
+
+    @MainActor
+    func testLostPathInvalidatesInFlightRefreshAndCannotStartAnOldReconnect() async throws {
+        let starts = OSAllocatedUnfairLock(initialState: 0)
+        let subject = try await connected(starts: starts)
+        defer { subject.disconnect() }
+        subject.recoveryWait = { _ in }
+        var attempts = 0
+        subject.refreshNetwork = { [weak subject] _ in
+            attempts += 1
+            if attempts == 1 {
+                subject?.handleNetworkChange(satisfied: false)
+                subject?.handleNetworkChange(satisfied: true)
+                await Task.yield()
+                return false
+            }
+            return true
+        }
+        subject.scheduleNetworkRefresh(force: true)
+        let first = try XCTUnwrap(subject.networkRecoveryTask)
+        await first.value
+        await subject.networkRecoveryTask?.value
+        XCTAssertTrue(first.isCancelled)
+        XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(starts.withLock { $0 }, 1)
+        XCTAssertEqual(subject.lastNetwork, subject.networkSnapshot())
+    }
+
+    @MainActor
+    func testChangedLeaseDiscardsStaleRefreshFailureAndStaleSuccess() async throws {
+        for firstSucceeded in [true, false] {
+            let starts = OSAllocatedUnfairLock(initialState: 0)
+            let subject = try await connected(starts: starts)
+            defer { subject.disconnect() }
+            subject.recoveryWait = { _ in }
+            var snapshot = subject.networkSnapshot()
+            subject.networkSnapshot = { snapshot }
+            var attempts = 0
+            subject.refreshNetwork = { [weak subject] _ in
+                attempts += 1
+                if attempts == 1 {
+                    snapshot.addresses = ["192.0.2.2"]
+                    subject?.scheduleNetworkRefresh()
+                    return firstSucceeded
+                }
+                return true
+            }
+            snapshot.addresses = ["192.0.2.1"]
+            subject.scheduleNetworkRefresh()
+            await subject.networkRecoveryTask?.value
+            XCTAssertEqual(attempts, 2)
+            XCTAssertEqual(subject.lastNetwork, snapshot)
+            XCTAssertEqual(starts.withLock { $0 }, 1)
+            XCTAssertFalse(subject.lifecycleEvents.joined().contains("192.0.2."))
+        }
+    }
+
+    @MainActor
+    func testRefreshRetriesBeforeRestartAndRespectsAutoReconnect() async throws {
+        for secondSucceeded in [true, false] {
+            for automatic in [true, false] {
+                let starts = OSAllocatedUnfairLock(initialState: 0)
+                let subject = try await connected(starts: starts)
+                defer { subject.disconnect() }
+                let server = subject.activeServerID
+                subject.autoReconnect = automatic
+                subject.recoveryWait = { _ in }
+                var attempts = 0
+                subject.refreshNetwork = { _ in attempts += 1; return attempts > 1 && secondSucceeded }
+                subject.scheduleNetworkRefresh(force: true)
+                await subject.networkRecoveryTask?.value
+                try await waitForConnection(subject)
+                XCTAssertEqual(attempts, 2)
+                XCTAssertEqual(starts.withLock { $0 }, automatic && !secondSucceeded ? 2 : 1)
+                XCTAssertEqual(subject.activeServerID, server)
+                XCTAssertEqual(subject.lastNetwork != nil, automatic || secondSucceeded)
+            }
+        }
+    }
+
+    @MainActor
+    func testManualDisconnectWhileLocalRefreshFailsWins() async throws {
+        let starts = OSAllocatedUnfairLock(initialState: 0)
+        let subject = try await connected(starts: starts)
+        subject.recoveryWait = { _ in }
+        subject.refreshNetwork = { [weak subject] _ in
+            subject?.disconnect()
+            return false
+        }
+        subject.scheduleNetworkRefresh(force: true)
+        await subject.networkRecoveryTask?.value
+        XCTAssertEqual(subject.state, .disconnected)
+        XCTAssertNil(subject.networkRecoveryTask)
+        XCTAssertNil(subject.lastNetwork)
+        XCTAssertEqual(starts.withLock { $0 }, 1)
+    }
+
+    @MainActor
+    func testFailureOnOldNetworkDoesNotRestartNewPath() async throws {
+        let starts = OSAllocatedUnfairLock(initialState: 0)
+        let subject = try await connected(starts: starts)
+        defer { subject.disconnect() }
+        subject.recoveryWait = { _ in }
+        let snapshot = OSAllocatedUnfairLock(initialState: subject.networkSnapshot())
+        subject.networkSnapshot = { snapshot.withLock { $0 } }
+        let requests = OSAllocatedUnfairLock(initialState: 0)
+        subject.wakeProbe = WakeProbe(request: { _ in
+            let count = requests.withLock { n in n += 1; return n }
+            if count == 2 { snapshot.withLock { $0.device = "en1" } }
+            return count > 4 ? .online : .unreachable
+        }, retryDelay: .zero)
+        subject.wakeDefaults.set(true, forKey: ConnectionManager.verifyAfterWakeKey)
+        subject.checkTunnelNow()
+        await subject.wakeCheckTask?.value
+        XCTAssertEqual(starts.withLock { $0 }, 1)
+        XCTAssertEqual(requests.withLock { $0 }, 6)
+        XCTAssertEqual(subject.lastNetwork?.device, "en1")
+        XCTAssertEqual(subject.wakeCheckStatus, .online)
+    }
+
+    @MainActor
+    func testUnavailableRuleTargetKeepsRunningProfileEvenForHotSwitchOrForcedRestart() async throws {
+        let starts = OSAllocatedUnfairLock(initialState: 0)
+        let subject = try await connected(starts: starts)
+        defer { subject.disconnect() }
+        let main = try XCTUnwrap(subject.activeServer)
+        let other = ProxyConfig(name: "Other", proto: .http, address: "private.test", port: 443)
+        subject.allServers = [main, other]
+        subject.settings.customRules = [RoutingRule(target: .server(other.id), domains: ["private.test"])]
+        subject.connect(to: main, forceTransportRefresh: true)
+        try await waitForConnection(subject)
+        let attempt = subject.connectionAttempt
+        let control = subject.controlClient
+        let routing = subject.appliedRouting
+        let since = subject.connectedSince
+        subject.allServers = [main]
+        XCTAssertFalse(subject.hasUnappliedRouting(subject.settings))
+        subject.connect(to: main)
+        XCTAssertNotNil(subject.configurationIssue)
+        subject.reconnect(forceTransportRefresh: true)
+        XCTAssertTrue(subject.tunActive)
+        XCTAssertFalse(subject.isReconnecting)
+        XCTAssertEqual(subject.activeServerID, main.id)
+        XCTAssertEqual(subject.controlClient, control)
+        XCTAssertEqual(subject.connectionAttempt, attempt)
+        XCTAssertEqual(subject.appliedRouting, routing)
+        XCTAssertEqual(subject.connectedSince, since)
+        XCTAssertEqual(starts.withLock { $0 }, 2)
+        XCTAssertFalse(subject.configurationIssue?.contains("private.test") ?? true)
+        subject.settings.customRules.removeAll()
+        subject.connect(to: main, forceTransportRefresh: true)
+        try await waitForConnection(subject)
+        XCTAssertNil(subject.configurationIssue)
+        XCTAssertEqual(starts.withLock { $0 }, 3)
+    }
+
+    @MainActor
+    func testReconciledIDDoesNotReuseAnOldAddressInTheLiveSelector() async throws {
+        let starts = OSAllocatedUnfairLock(initialState: 0)
+        let subject = try await connected(starts: starts)
+        defer { subject.disconnect() }
+        var server = try XCTUnwrap(subject.activeServer)
+        subject.allServers = [server]
+        subject.connect(to: server, forceTransportRefresh: true)
+        try await waitForConnection(subject)
+        server.address = "changed.invalid"
+        subject.allServers = [server]
+        subject.connect(to: server)
+        XCTAssertEqual(subject.state, .connecting)
+        try await waitForConnection(subject)
+        XCTAssertEqual(subject.activeServer?.address, server.address)
+        XCTAssertEqual(starts.withLock { $0 }, 3)
+    }
+
     @MainActor
     private func connected(starts: OSAllocatedUnfairLock<Int> = .init(initialState: 0))
         async throws -> ConnectionManager {
@@ -168,6 +436,8 @@ final class NorthwakeRecoveryTests: XCTestCase {
             start: { _, _ in starts.withLock { $0 += 1 } },
             stop: {}, snapshot: { _ in nil }
         ), monitorNetwork: false)
+        manager.networkSnapshot = { .init(device: "en0", gateways: [], dns: .init(services: [], resolvers: [])) }
+        manager.refreshNetwork = { _ in true }
         manager.wakeDefaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
         manager.wakeProbe = WakeProbe(request: { _ in .inconclusive })
         manager.mode = .tun

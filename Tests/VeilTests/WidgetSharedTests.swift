@@ -50,6 +50,43 @@ final class WidgetSharedTests: XCTestCase {
         XCTAssertEqual(decoded, cmd)
     }
 
+    func testPowerLinksKeepTheirActionAndDisplayedServerWhileConfirmationIsOpen() throws {
+        var snapshot = WidgetSnapshot.empty
+        let shownID = "11111111-1111-1111-1111-111111111111"
+        snapshot.activeServerID = shownID
+        let connect = try XCTUnwrap(snapshot.powerURL)
+        snapshot.isConnecting = true
+        snapshot.activeServerID = "22222222-2222-2222-2222-222222222222"
+        let stop = try XCTUnwrap(snapshot.powerURL)
+        XCTAssertEqual(connect.absoluteString, "northwake://connect/" + shownID)
+        XCTAssertEqual(VeilDeepLink.parse(connect), .widget(connect))
+        XCTAssertEqual(WidgetCommand(url: connect)?.action, .connect)
+        XCTAssertEqual(WidgetCommand(url: connect)?.serverID, shownID)
+
+        snapshot.isConnecting = false
+        XCTAssertEqual(stop.absoluteString, "northwake://disconnect")
+        XCTAssertEqual(WidgetCommand(url: stop)?.action, .disconnect)
+        snapshot.isConnected = true
+        snapshot.activeServerID = nil
+        XCTAssertEqual(snapshot.powerURL, stop)
+    }
+
+    func testConnectNeedsAValidDisplayedIDAndNeverFallsBackToToggle() throws {
+        var snapshot = WidgetSnapshot.empty
+        snapshot.servers = [.init(id: "11111111-1111-1111-1111-111111111111", name: "Other",
+                                  flag: "", protocolLabel: "HTTP", pingMs: nil, isSelected: false)]
+        XCTAssertNil(snapshot.powerURL)
+        snapshot.activeServerID = "bad-id"
+        XCTAssertNil(snapshot.powerURL)
+        for suffix in ["", "/", "/invalid", "/11111111-1111-1111-1111-111111111111/extra"] {
+            let url = try XCTUnwrap(URL(string: "northwake://connect" + suffix))
+            XCTAssertNil(VeilDeepLink.parse(url))
+            XCTAssertNil(WidgetCommand(url: url))
+        }
+        let legacy = try XCTUnwrap(URL(string: "northwake://toggle"))
+        XCTAssertEqual(WidgetCommand(url: legacy)?.action, .toggle)
+    }
+
     func testDeepLinkRoutesSubscriptionsAndWidgetActionsWithoutConflict() throws {
         let subTarget = "https://panel.example.com/sub/token?sig=a%2Bb"
         let addURL = try XCTUnwrap(URL(string: "northwake://add/" + subTarget))

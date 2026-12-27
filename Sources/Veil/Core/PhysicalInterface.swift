@@ -31,11 +31,19 @@ enum PhysicalInterface {
 
     private static func primaryFromDynamicStore() -> String? {
         guard let store = SCDynamicStoreCreate(nil, "Northwake" as CFString, nil, nil),
-              let value = SCDynamicStoreCopyValue(store, "State:/Network/Global/IPv4" as CFString)
-                as? [String: Any],
-              let name = value["PrimaryInterface"] as? String,
-              !isTunnel(name) else { return nil }
-        return name
+              let values = SCDynamicStoreCopyMultiple(store, primaryKeys as CFArray, nil) as? [String: Any]
+        else { return nil }
+        return physicalPrimary(in: values)
+    }
+
+    static func physicalPrimary(in values: [String: Any]) -> String? {
+        for key in primaryKeys {
+            guard let primary = values[key] as? [String: Any],
+                  let name = primary["PrimaryInterface"] as? String,
+                  !name.isEmpty, !isTunnel(name), !name.hasPrefix("lo") else { continue }
+            return name
+        }
+        return nil
     }
 
     private static func info(for name: String) -> Info? {
@@ -68,6 +76,8 @@ enum PhysicalInterface {
 
     private static let primaryKeys = ["State:/Network/Global/IPv4", "State:/Network/Global/IPv6"]
     private static let serviceDNSPatterns = ["^(State|Setup):/Network/Service/[^/]+/DNS$"]
+
+    private static let addressPatterns = ["^State:/Network/Interface/[^/]+/IPv[46]$"]
 
     /// Global DNS can name Northwake's own utun. Read DNS from the primary physical
     /// services, keeping manual and DHCP addresses in preference order.
@@ -121,7 +131,8 @@ enum PhysicalInterface {
             guard let info else { return }
             Unmanaged<DNSObserver>.fromOpaque(info).takeUnretainedValue().onChange()
         }, &context),
-        SCDynamicStoreSetNotificationKeys(store, primaryKeys as CFArray, serviceDNSPatterns as CFArray),
+        SCDynamicStoreSetNotificationKeys(store, primaryKeys as CFArray,
+                                          (serviceDNSPatterns + addressPatterns) as CFArray),
         SCDynamicStoreSetDispatchQueue(store, .main) else { return nil }
         return store
     }
@@ -142,14 +153,49 @@ enum PhysicalInterface {
         name.hasPrefix("utun") || name.hasPrefix("ipsec") || name.hasPrefix("ppp")
     }
 
-    struct Snapshot: Equatable {
+    struct Snapshot: Equatable, Sendable {
         var device: String?
         var gateways: [String]
         var dns: DNSConfiguration
+        // Kept only in memory. An address lease can change while the interface,
+        // gateway and DNS stay identical.
+        var addresses: [String] = []
+    }
+
+    static func addresses(for device: String, in values: [String: Any]) -> [String] {
+        guard !isTunnel(device) else { return [] }
+        var result = Set<String>()
+        for family in ["IPv4", "IPv6"] {
+            let key = "State:/Network/Interface/\(device)/\(family)"
+            guard let entry = values[key] as? [String: Any],
+                  let addresses = entry["Addresses"] as? [String] else { continue }
+            for address in addresses {
+                let value = address.lowercased()
+                guard !value.isEmpty, !value.hasPrefix("169.254."), !value.hasPrefix("fe80:"),
+                      value != "0.0.0.0", value != "::" else { continue }
+                result.insert(value)
+            }
+        }
+        return result.sorted()
     }
 
     static func snapshot() -> Snapshot {
-        Snapshot(device: current()?.name, gateways: systemGateways(), dns: physicalDNS())
+        // Read the lease, gateway and resolver state together. Independent
+        // lookups during a handoff can combine two different networks.
+        guard let store = SCDynamicStoreCreate(nil, "Northwake" as CFString, nil, nil),
+              let values = SCDynamicStoreCopyMultiple(store, primaryKeys as CFArray,
+                   (serviceDNSPatterns + addressPatterns) as CFArray) as? [String: Any] else {
+            return Snapshot(device: current()?.name, gateways: systemGateways(), dns: physicalDNS())
+        }
+        let device = physicalPrimary(in: values).flatMap { info(for: $0) }?.name ?? firstPhysicalWithIPv4()?.name
+        let gateways = primaryKeys.compactMap { key -> String? in
+            guard let primary = values[key] as? [String: Any],
+                  let name = primary["PrimaryInterface"] as? String, !isTunnel(name),
+                  let router = primary["Router"] as? String, !router.isEmpty else { return nil }
+            return router
+        }
+        return Snapshot(device: device, gateways: gateways, dns: physicalDNS(from: values),
+                        addresses: device.map { addresses(for: $0, in: values) } ?? [])
     }
 }
 #endif

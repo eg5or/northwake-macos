@@ -1,5 +1,12 @@
 # Northwake changelog
 
+## [0.1.3] — 2026-12-27
+
+- Wait for a physical interface after wake, recognize IPv6 primary interfaces and address changes, and coalesce repeated network notifications. Retry a failed local route refresh before restarting. Ignore stale probe results across a handoff.
+- Allow cancellation of delayed login from the menu bar and widget. Queue crash cleanup before accepting commands. Recheck the pinned ID during startup and keep explicitly opened windows visible.
+- Keep the live profile when a replacement has an invalid explicit rule destination. Rebuild stale selector entries after a subscription changes. Offer to clear unsupported custom resolver routes.
+- Suppress device headers and custom User-Agent on plain HTTP. Recheck header preferences during subscription updates. Reject ambiguous ports and URL user information. Keep private URLs out of network error details.
+
 ## [0.1.2] — 2026-12-27
 
 - Pause cross-origin subscription redirects for an explicit, revocable decision per source. Block HTTPS downgrades and limit redirect chains to five hops. Leave the last working server list intact.

@@ -131,6 +131,8 @@ final class ConnectionManager {
     var activeMode: TunnelMode = .systemProxy
     private var transportStarted = false
     var connectionAttempt = UUID()
+    var pendingStartupAttempt: UUID?
+    var configurationIssue: String?
     // A selector change starts a new connection attempt but keeps the process.
     private var localProcessAttempt: UUID?
     /// Token the local control API is protected with. Random per launch: it is
@@ -148,6 +150,9 @@ final class ConnectionManager {
     var dnsMonitor: SCDynamicStore?
     var lastNetwork: PhysicalInterface.Snapshot?
     var networkRecoveryTask: Task<Void, Never>?
+    @ObservationIgnored var networkSnapshot: () -> PhysicalInterface.Snapshot = { PhysicalInterface.snapshot() }
+    @ObservationIgnored var refreshNetwork: @MainActor (ControlAPIClient) async -> Bool = { await $0.notifyNetworkChanged() }
+    @ObservationIgnored var recoveryWait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     var sleepObserver: NSObjectProtocol?
     var wakeObserver: NSObjectProtocol?
     var isNetworkSatisfied: Bool = true
@@ -163,10 +168,12 @@ final class ConnectionManager {
     @ObservationIgnored var wakeProbe = WakeProbe()
     @ObservationIgnored var wakeDefaults = UserDefaults.standard
 
-    var canCheckTunnel: Bool {
+    var canCheckTunnel: Bool { tunnelReadyForProbe && wakeCheckStatus != .checking }
+
+    var tunnelReadyForProbe: Bool {
         tunActive && mode == .tun && isNetworkSatisfied && !isSleeping
             && !isReconnecting && switchingServerID == nil && activeServer != nil
-            && wakeCheckStatus != .checking && (store?.settings.mode ?? mode) == .tun
+            && (store?.settings.mode ?? mode) == .tun
     }
 
     /// The server we're currently connected to, kept so the watchdog can
@@ -175,6 +182,10 @@ final class ConnectionManager {
     /// Id → outbound tag for everything the running configuration can be
     /// switched to. A switch to one of them is a selector move, not a restart.
     private var activeSelectableTargets: [UUID: String] = [:]
+    // Reconciliation can preserve IDs while replacing addresses, credentials
+    // or group members. Keep a copy-on-write snapshot of the installed graph.
+    @ObservationIgnored private var installedServers: [ProxyConfig] = []
+    @ObservationIgnored private var installedGroups: [ServerGroup] = []
     /// Loopback port of the running core's control API, or nil when no profile
     /// is up.
     private var activeControlPort: Int?
@@ -220,6 +231,9 @@ final class ConnectionManager {
                     self.logEvent(.warn, component: .core, "core exited — reconnecting",
                                   fields: [("code", String(code))], attempt: attempt)
                     self.reconnect()
+                    if let issue = self.configurationIssue {
+                        self.fail(issue, stage: "core-exit")
+                    }
                 } else {
                     self.fail("core exited (code \(code))", stage: "core-exit",
                               detail: "exit=\(code)")
@@ -314,6 +328,19 @@ final class ConnectionManager {
 
     /// Reuse the running selector when the target and routing are unchanged.
     func connect(to server: ProxyConfig, forceTransportRefresh: Bool = false) {
+        pendingStartupAttempt = nil
+        // A refresh may have deleted a rule target even when the routing
+        // fingerprint is unchanged. Check before invalidating a live attempt.
+        var candidate = store?.settings ?? settings
+        candidate.serverGroups.append(contentsOf: store?.declaredGroups ?? subscriptionGroups)
+        do {
+            try VeilCoreProfileBuilder.validateRouteTargets(
+                allServers: store?.allServers ?? allServers, settings: candidate)
+        } catch {
+            rejectConfiguration(error)
+            return
+        }
+        configurationIssue = nil
         if wakeCheckStatus != .reconnecting || !isReconnecting {
             cancelWakeCheck()
         }
@@ -321,8 +348,12 @@ final class ConnectionManager {
         switchingServerID = nil
         if let store { applyStore(store) }
         let routingUnchanged = appliedRouting == settings.routingFingerprint
-        appliedRouting = settings.routingFingerprint
         if !isReconnecting, !forceTransportRefresh, routingUnchanged, canSelectInsteadOfRestart(server) {
+            if networkRecoveryTask != nil {
+                networkRecoveryTask?.cancel()
+                networkRecoveryTask = nil
+                scheduleNetworkRefresh()
+            }
             selectInsteadOfRestart(server)
             return
         }
@@ -340,7 +371,10 @@ final class ConnectionManager {
     private func canSelectInsteadOfRestart(_ server: ProxyConfig) -> Bool {
         guard isConnected, activeMode == mode,
               activeControlPort != nil else { return false }
-        return activeSelectableTargets[server.id] != nil
+        guard activeSelectableTargets[server.id] != nil, installedServers == allServers,
+              installedGroups == subscriptionGroups else { return false }
+        let installed = installedServers.first { $0.id == server.id } ?? activeServer
+        return installed == server
     }
 
     private func selectInsteadOfRestart(_ server: ProxyConfig) {
@@ -387,8 +421,7 @@ final class ConnectionManager {
     /// is correct but reads as "the rule did nothing" while the old graph is
     /// still live.
     func reconnectForRoutingChange() {
-        guard isConnected, let store else { return }
-        applyStore(store)
+        guard isConnected, store != nil else { return }
         reconnect()
     }
 
@@ -412,6 +445,35 @@ final class ConnectionManager {
         notifyOnConnect = store.settings.notifyOnConnect
     }
 
+    private func rejectConfiguration(_ error: Error) {
+        let issue: String
+        if let target = error as? VeilCoreProfileBuilder.RouteTargetError {
+            let russian: String
+            switch target {
+            case .missingServer:
+                russian = "Сервер из правила маршрутизации недоступен. Выберите другой сервер или отключите правило."
+            case .missingGroup:
+                russian = "Указанная в правиле группа недоступна или пуста. Обновите группу или отключите правило."
+            case .missingSelection:
+                russian = "Выбранный в группе сервер недоступен. Выберите другой сервер или отключите правило."
+            case .unsupportedDNSDetour:
+                russian = "На Mac нельзя направить DNS через отдельный сервер или группу. Уберите этот маршрут DNS."
+            }
+            issue = loc?.northwake(target.localizedDescription, russian) ?? target.localizedDescription
+        } else {
+            issue = loc?.northwake("Could not prepare the new profile.", "Не удалось подготовить новый профиль.")
+                ?? "Could not prepare the new profile."
+        }
+        isReconnecting = false
+        if wakeCheckStatus == .reconnecting { wakeCheckStatus = .failed }
+        if isConnected || state == .connecting {
+            configurationIssue = issue
+            logEvent(.warn, component: .connection, issue, attempt: connectionAttempt)
+        } else {
+            fail(issue, stage: "configuration")
+        }
+    }
+
     // MARK: - Profile path (veil-core owns routing and TUN)
 
     /// Builds the unified `veil-core` configuration and runs it.
@@ -420,6 +482,37 @@ final class ConnectionManager {
     /// and match process names via Darwin `libproc`. In system-proxy mode the
     /// same `veil-core` binary runs as the user behind local SOCKS/HTTP inbounds.
     private func connectWithProfile(to server: ProxyConfig, forceTransportRefresh: Bool) {
+        let data: Data
+        do {
+            let controlPort = settings.clashAPIEnabled
+                ? settings.controlAPIPort
+                : (PortAllocator.free(count: 1, from: 9091).first ?? settings.controlAPIPort)
+            var targets: [UUID: String] = [:]
+            for candidate in allServers where VeilCoreProfileBuilder.supports(candidate) {
+                targets[candidate.id] = ProfileTags.server(candidate.id)
+            }
+            targets[server.id] = ProfileTags.server(server.id)
+            var profileSettings = settings
+            profileSettings.serverGroups.append(contentsOf: subscriptionGroups)
+            data = try VeilCoreProfileBuilder.jsonData(
+                active: server,
+                allServers: allServers,
+                settings: profileSettings,
+                ports: ports,
+                includeTun: mode == .tun,
+                controlPort: controlPort,
+                controlSecret: controlSecret,
+                geoDir: GeoAssetManager.shared.directory.path)
+            activeControlPort = controlPort
+            activeSelectableTargets = targets
+            installedServers = allServers
+            installedGroups = subscriptionGroups
+            appliedRouting = settings.routingFingerprint
+        } catch {
+            rejectConfiguration(error)
+            return
+        }
+
         let keepTransport = isConnected && activeMode == mode
             && !forceTransportRefresh
 
@@ -452,34 +545,6 @@ final class ConnectionManager {
             logEvent(.warn, component: .network,
                      "DNS handling is off; names use the network's own resolver",
                      attempt: attempt)
-        }
-
-        let data: Data
-        do {
-            let controlPort = settings.clashAPIEnabled
-                ? settings.controlAPIPort
-                : (PortAllocator.free(count: 1, from: 9091).first ?? settings.controlAPIPort)
-            activeControlPort = controlPort
-            var targets: [UUID: String] = [:]
-            for candidate in allServers where VeilCoreProfileBuilder.supports(candidate) {
-                targets[candidate.id] = ProfileTags.server(candidate.id)
-            }
-            targets[server.id] = ProfileTags.server(server.id)
-            activeSelectableTargets = targets
-            var profileSettings = settings
-            profileSettings.serverGroups.append(contentsOf: subscriptionGroups)
-            data = try VeilCoreProfileBuilder.jsonData(
-                active: server,
-                allServers: allServers,
-                settings: profileSettings,
-                ports: ports,
-                includeTun: mode == .tun,
-                controlPort: controlPort,
-                controlSecret: controlSecret,
-                geoDir: GeoAssetManager.shared.directory.path)
-        } catch {
-            fail(error.localizedDescription)
-            return
         }
 
         switch mode {
@@ -656,7 +721,8 @@ final class ConnectionManager {
         if connectedSince == nil { connectedSince = Date() }
         holdActivity(ownsChildCore)
         startWatchdog()
-        lastNetwork = PhysicalInterface.snapshot()
+        lastNetwork = networkSnapshot()
+        if tunActive, lastNetwork?.device == nil { scheduleNetworkRefresh(force: true) }
         if notifyOnConnect {
             let titleKey = wasReconnecting ? "Reconnected" : "Connected"
             NotificationManager.notify(
@@ -666,6 +732,9 @@ final class ConnectionManager {
     }
 
     func disconnect() {
+        pendingStartupAttempt = nil
+        configurationIssue = nil
+        isReconnecting = false
         cancelWakeCheck()
         connectionAttempt = UUID()
         switchingServerID = nil
@@ -684,6 +753,8 @@ final class ConnectionManager {
         activeServerID = nil
         appliedRouting = nil
         activeSelectableTargets = [:]
+        installedServers = []
+        installedGroups = []
         activeControlPort = nil
         state = .disconnected
         stopUptime()

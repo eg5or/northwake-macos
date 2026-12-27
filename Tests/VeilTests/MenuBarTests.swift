@@ -1,9 +1,111 @@
 import AppKit
 import SwiftUI
 import XCTest
+import os
 @testable import Veil
 
 final class MenuBarTests: XCTestCase {
+
+    func testStartupRechecksThePinnedIDWhileWaitingForWiFi() {
+        let selection = UUID()
+        let pin = UUID()
+        let startup = NorthwakeStartup(enabled: true, selection: selection, pin: pin.uuidString,
+                                       mode: .tun, attempt: UUID())
+        var ids: Set<UUID> = [pin, selection]
+        let launch = startup.presentation(startHidden: true, showMenuBarIcon: true,
+                                          hasPendingDeepLink: false, serverExists: ids.contains)
+        XCTAssertTrue(launch.hidden)
+
+        func step(reachable: Bool, expired: Bool = false) -> NorthwakeStartup.Action {
+            startup.action(current: startup, state: .disconnected, available: launch.available,
+                           pathObserved: true, reachable: reachable, expired: expired,
+                           serverExists: ids.contains)
+        }
+        XCTAssertEqual(step(reachable: false), .wait)
+        ids.remove(pin)
+        XCTAssertEqual(step(reachable: false), .missing)
+        XCTAssertEqual(step(reachable: true), .missing)
+        XCTAssertEqual(step(reachable: false, expired: true), .missing)
+        XCTAssertFalse(startup.presentation(startHidden: true, showMenuBarIcon: true,
+                                            hasPendingDeepLink: false, serverExists: ids.contains).hidden)
+    }
+
+    func testExplicitOpenWinsOverDeferredHideEvenAfterLinkIsConsumed() {
+        for enabled in [false, true] {
+            let startup = NorthwakeStartup(enabled: enabled, selection: UUID(), pin: nil,
+                                           mode: .tun, attempt: UUID())
+            let result = startup.presentation(startHidden: true, showMenuBarIcon: true,
+                                              hasPendingDeepLink: false, windowRequested: true,
+                                              serverExists: { _ in true })
+            XCTAssertTrue(result.available)
+            XCTAssertFalse(result.hidden)
+        }
+    }
+
+    @MainActor
+    func testCrashCleanupIsSubmittedBeforeImmediateWidgetOrSocketStarts() {
+        for enabled in [true, false] {
+            let connection = ConnectionManager(monitorNetwork: false)
+            let startup = NorthwakeStartup(enabled: enabled, selection: UUID(), pin: nil,
+                                           mode: .tun, attempt: connection.connectionAttempt)
+            let steps = OSAllocatedUnfairLock(initialState: [String]())
+            startup.beginPrimary(connection: connection, cleanup: {
+                steps.withLock { $0.append("cleanup") }
+                return []
+            }) { _ in } enableCommands: {
+                XCTAssertEqual(connection.waitingForAutoConnect, enabled)
+                connection.cancelAutoConnect(attempt: startup.attempt)
+                for command in ["widget", "socket"] {
+                    ConnectionManager.enqueueTransport({
+                        steps.withLock { $0.append(command) }
+                    }, completion: { _ in })
+                }
+            }
+            // Only marker closures run on the transport queue. No helper, IPC or VPN.
+            ConnectionManager.waitForTransport()
+            XCTAssertEqual(steps.withLock { $0 }, ["cleanup", "widget", "socket"])
+            XCTAssertFalse(connection.waitingForAutoConnect)
+        }
+    }
+
+    @MainActor
+    func testPendingLaunchCanBeStoppedWithoutTouchingTheTransport() {
+        let connection = ConnectionManager(monitorNetwork: false)
+        let first = connection.connectionAttempt
+        connection.pendingStartupAttempt = first
+        XCTAssertTrue(connection.waitingForAutoConnect)
+        connection.cancelAutoConnect(attempt: first)
+        XCTAssertFalse(connection.waitingForAutoConnect)
+        XCTAssertNil(connection.pendingStartupAttempt)
+        XCTAssertEqual(connection.connectionAttempt, first)
+        XCTAssertEqual(connection.state, .disconnected)
+
+        // A stale menu item cannot cancel another attempt. A later manual
+        // connection invalidates the wait even if already disconnected again.
+        let second = UUID()
+        connection.connectionAttempt = second
+        connection.pendingStartupAttempt = second
+        connection.cancelAutoConnect(attempt: first)
+        XCTAssertTrue(connection.waitingForAutoConnect)
+        connection.connectionAttempt = UUID()
+        XCTAssertFalse(connection.waitingForAutoConnect)
+    }
+
+    @MainActor
+    func testWidgetNeverSubstitutesAnAvailableNodeForAnExplicitChoice() {
+        let node = ProxyConfig(name: "Current", proto: .vless, address: "node.invalid", port: 443)
+        func target(_ requested: String?, _ displayed: UUID?) -> UUID? {
+            WidgetBridge.commandTarget(requestedID: requested, displayedID: displayed) {
+                $0 == node.id ? node : nil
+            }?.id
+        }
+        XCTAssertNil(target("invalid", node.id))
+        XCTAssertNil(target(UUID().uuidString, node.id))
+        XCTAssertNil(target(nil, UUID()))
+        XCTAssertNil(target(nil, nil))
+        XCTAssertEqual(target(nil, node.id), node.id)
+        XCTAssertEqual(target(node.id.uuidString, UUID()), node.id)
+    }
 
     @MainActor
     private func makeStore() -> (ServerStore, URL) {

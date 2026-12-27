@@ -153,21 +153,11 @@ struct AddServerSheet: View {
             }
 
             if case .subscription(let url) = input {
-                let existing = store.subscriptions.first { $0.url == url }
-                let sendsID = existing?.sendsDeviceID(global: store.settings.sendHwid) ?? sendID
-                Text(loc("The provider receives your Mac model, OS version and User-Agent."))
-                    .font(.caption).foregroundStyle(.secondary)
-                if existing == nil {
-                    Group {
-                        Toggle(loc("Send HWID with subscription requests"), isOn: $sendID)
-                        if sendID {
-                            Toggle(loc("Use a separate ID for this subscription"), isOn: $separateID)
-                        }
-                    }
-                    .disabled(isLoading)
-                } else {
-                    Text(loc(sendsID ? "The current device ID will be sent." : "No device ID will be sent."))
-                        .font(.caption).foregroundStyle(.secondary)
+                let scheme = SubscriptionFetcher.subscriptionURL(url)?.scheme?.lowercased()
+                if scheme == "http" {
+                    PlainHTTPSubscriptionNotice()
+                } else if scheme == "https" {
+                    deviceControls(for: url)
                 }
                 HStack(spacing: 8) {
                     TextField(loc("Name (optional)"), text: $nameText)
@@ -182,15 +172,17 @@ struct AddServerSheet: View {
                                 .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
                                 .allowsHitTesting(false)
                         )
-                    // Custom stays on the Sources page, next to the field it needs.
-                    Picker(loc("Request as"), selection: $requestAs) {
-                        ForEach(SubscriptionRequestProfile.allCases.filter { $0 != .custom }) { option in
-                            Text(loc(option.label)).tag(option)
+                    if scheme == "https" {
+                        // Custom stays on the Sources page, next to the field it needs.
+                        Picker(loc("Request as"), selection: $requestAs) {
+                            ForEach(SubscriptionRequestProfile.allCases.filter { $0 != .custom }) { option in
+                                Text(loc(option.label)).tag(option)
+                            }
                         }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                        .fixedSize()
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .fixedSize()
                 }
                 .disabled(isLoading)
             }
@@ -242,6 +234,26 @@ struct AddServerSheet: View {
                 append(scanned)
                 showScanner = false
             }
+        }
+    }
+
+    @ViewBuilder
+    private func deviceControls(for url: String) -> some View {
+        let existing = store.subscriptions.first { $0.url == url }
+        let sendsID = existing?.sendsDeviceID(global: store.settings.sendHwid) ?? sendID
+        Text(loc("The provider receives your Mac model, OS version and User-Agent."))
+            .font(.caption).foregroundStyle(.secondary)
+        if existing == nil {
+            Group {
+                Toggle(loc("Send HWID with subscription requests"), isOn: $sendID)
+                if sendID {
+                    Toggle(loc("Use a separate ID for this subscription"), isOn: $separateID)
+                }
+            }
+            .disabled(isLoading)
+        } else {
+            Text(loc(sendsID ? "The current device ID will be sent." : "No device ID will be sent."))
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -342,12 +354,28 @@ struct AddServerSheet: View {
             dismiss()
 
         case .subscription(let url):
+            guard let validated = SubscriptionFetcher.subscriptionURL(url) else {
+                errorMessage = loc.northwake("Invalid subscription address.", "Некорректный адрес подписки.")
+                return
+            }
+            let secure = validated.scheme?.lowercased() == "https"
             let existing = store.subscriptions.first { $0.url == url }
             let snapshot = ImportSnapshot(input: text, url: url, sourceID: existing?.id,
                                           saved: existing?.trustedRedirectOrigins ?? [])
+            let sendsID = secure && (existing?.sendsDeviceID(global: store.settings.sendHwid) ?? sendID)
+            let profile: SubscriptionRequestProfile = secure ? requestAs : .automatic
+            let agent = secure ? (profile.presetUserAgent ?? store.settings.userAgentOverride) : nil
+            let sourceAgent = existing?.requestUserAgent(global: store.settings.userAgentOverride)
             let isCurrent: @MainActor @Sendable () -> Bool = { [weak store, editor = $text] in
-                guard !Task.isCancelled, let store else { return false }
-                return snapshot.matches(editor.wrappedValue, in: store)
+                guard !Task.isCancelled, let store, snapshot.matches(editor.wrappedValue, in: store) else {
+                    return false
+                }
+                guard secure else { return true }
+                guard (profile.presetUserAgent ?? store.settings.userAgentOverride) == agent else { return false }
+                guard let id = snapshot.sourceID else { return true }
+                guard let source = store.subscriptions.first(where: { $0.id == id }) else { return false }
+                return source.sendsDeviceID(global: store.settings.sendHwid) == sendsID
+                    && source.requestUserAgent(global: store.settings.userAgentOverride) == sourceAgent
             }
             guard isCurrent() else {
                 errorMessage = loc("The subscription changed. Try again.")
@@ -366,15 +394,13 @@ struct AddServerSheet: View {
             }
             let allowed = snapshot.saved + approved
             do {
-                let sendsID = existing?.sendsDeviceID(global: store.settings.sendHwid) ?? sendID
                 let unique = existing == nil && sendsID && separateID
                 let identifier = unique ? pendingID : (sendsID ? DeviceID.hwid(for: existing?.id) : nil)
-                let profile = requestAs
                 let requestedName = nameText
                 let result = try await SubscriptionFetcher.fetch(
                     url,
                     hwid: identifier,
-                    userAgent: profile.presetUserAgent ?? store.settings.userAgentOverride,
+                    userAgent: agent,
                     trustedRedirectOrigins: allowed,
                     isCurrent: isCurrent)
                 guard !Task.isCancelled else { return }
@@ -400,6 +426,12 @@ struct AddServerSheet: View {
                 store.mutateSubscription(id: id) { source in
                     if !approved.isEmpty, (source.trustedRedirectOrigins ?? []) == snapshot.saved {
                         source.trustedRedirectOrigins = allowed
+                    }
+                    // Preserve old HTTP profile preferences without creating an
+                    // identifier or saving hidden controls from a previous URL.
+                    guard secure else {
+                        if existing == nil { source.sendHWID = false }
+                        return
                     }
                     if profile != .automatic { source.requestAs = profile }
                     if existing == nil {
@@ -442,6 +474,20 @@ struct AddServerSheet: View {
             return loc.northwake("Could not load the subscription. Check the link and connection.",
                                  "Не удалось загрузить подписку. Проверьте ссылку и подключение.")
         }
+    }
+}
+
+struct PlainHTTPSubscriptionNotice: View {
+    @Environment(Loc.self) private var loc
+
+    var body: some View {
+        Label(loc.northwake(
+            "HTTP exposes the subscription key in transit. Use HTTPS if available. Northwake omits device details, HWID and custom User-Agent headers.",
+            "По HTTP ключ подписки передаётся без шифрования. По возможности используйте HTTPS. Northwake не отправляет данные устройства, HWID и ваш User-Agent."),
+              systemImage: "exclamationmark.triangle")
+            .font(.caption)
+            .foregroundStyle(.orange)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
