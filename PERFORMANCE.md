@@ -22,3 +22,14 @@ Percent of one logical CPU core consumed by the test process. A change of 29.60 
 ## Check your workload
 
 Use a disposable test subscription. Compare the same Mac, window size, selected server and transfer workload. Keep live counters on, let background probes finish and use Activity Monitor to record Northwake, the helper, the core and WindowServer separately. Also check the window fully covered and the app hidden. Record the OS, chip, app version and visibility. Keep hostnames, credentials, IP addresses, profiles and raw logs private.
+
+## Repeat the synthetic comparison
+
+[The portable benchmark](Scripts/benchmark-window/README.md) compiles against two local checkouts. It substitutes offline services for the test vault and privileged helper. It uses the same dimensions, tick cadence and visibility rules as the original test. Its service stubs differ from the original DEBUG fixture, so record both new runs together when comparing results.
+
+```sh
+git worktree add --detach ../northwake-before v0.1.0
+git worktree add --detach ../northwake-after v0.1.1
+python3 -I Scripts/benchmark-window/run.py --source-root ../northwake-before --runs 3
+python3 -I Scripts/benchmark-window/run.py --source-root ../northwake-after --runs 3
+```

@@ -1,0 +1,12 @@
+(version 1)
+(allow default)
+(deny network*)
+(deny process-fork)
+(deny mach-lookup (global-name (param "HELPER")))
+(deny file-read*
+      (subpath "/Library/Application Support/Northwake")
+      (subpath (param "LIVE_DATA"))
+      (subpath (param "LIVE_KEYCHAINS"))
+      (literal (param "LIVE_PREFS")))
+(deny file-write*)
+(allow file-write* (subpath (param "WORKSPACE")) (literal "/dev/null"))
